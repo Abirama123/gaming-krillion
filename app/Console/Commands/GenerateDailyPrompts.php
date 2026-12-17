@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 class GenerateDailyPrompts extends Command
 {
-    protected $signature = 'prompts:generate {--count=40 : Jumlah soal yang dibuat} {--fresh : Hapus semua soal lama sebelum generate}';
-    protected $description = 'Generate bank soal variatif & populer dari dataset games';
+    protected $signature = 'prompts:generate {--count=45 : Jumlah soal yang dibuat} {--fresh : Hapus semua soal lama sebelum generate}';
+    protected $description = 'Generate bank soal variatif & populer (Steam + RAWG metadata)';
 
     public function handle(): void
     {
@@ -38,7 +38,7 @@ class GenerateDailyPrompts extends Command
 
         $pool = [];
 
-        // 1. Tag spesifik yang populer (minimal 80 game)
+        // 1. Tag spesifik populer
         $tags = DB::table('game_tag')
             ->join('tags', 'tags.id', '=', 'game_tag.tag_id')
             ->select('tags.name', DB::raw('COUNT(*) as total'))
@@ -46,7 +46,7 @@ class GenerateDailyPrompts extends Command
             ->groupBy('tags.name')
             ->having('total', '>=', 80)
             ->inRandomOrder()
-            ->limit(25)
+            ->limit(15)
             ->get();
 
         foreach ($tags as $tag) {
@@ -64,7 +64,7 @@ class GenerateDailyPrompts extends Command
             ->groupBy('release_year')
             ->having('total', '>=', 80)
             ->inRandomOrder()
-            ->limit(6)
+            ->limit(5)
             ->get();
 
         foreach ($years as $y) {
@@ -89,19 +89,34 @@ class GenerateDailyPrompts extends Command
             ];
         }
 
-        // 5. Developer TERKENAL saja (ambil Top berdasarkan total review Steam)
+        // 5. Developer & Publisher TERKENAL (Whitelist kurasi — anti niche)
+        $famousDevs = [
+            'FromSoftware', 'Valve', 'Capcom', 'CAPCOM Co., Ltd.', 'Naughty Dog', 'Rockstar North',
+            'CD PROJEKT RED', 'Bethesda Game Studios', 'Nintendo', 'Kojima Productions',
+            'Square Enix', 'BioWare', 'Insomniac Games', 'Santa Monica Studio',
+            'Respawn Entertainment', 'Larian Studios', 'Atlus', 'Ryu Ga Gotoku Studio',
+            'Toby Fox', 'Team Cherry', 'Supergiant Games', 'Remedy Entertainment',
+            'Arkane Studios', 'Bungie', 'Blizzard Entertainment', 'Ubisoft Montreal',
+        ];
+
+        $famousPubs = [
+            'Nintendo', 'Sony Interactive Entertainment', 'PlayStation Publishing',
+            'Capcom', 'CAPCOM Co., Ltd.', 'Square Enix', 'Ubisoft', 'Electronic Arts',
+            'Bandai Namco', 'BANDAI NAMCO Entertainment', 'SEGA', 'Konami',
+            'Bethesda Softworks', 'Rockstar Games', 'Activision', 'Valve',
+            'Warner Bros. Games', '2K', 'Devolver Digital', 'Atlus',
+            'Take-Two Interactive', 'Xbox Game Studios', 'CD PROJEKT RED',
+            'Focus Entertainment', 'Koei Tecmo', 'THQ Nordic', 'Paradox Interactive',
+        ];
+
         $devs = DB::table('games')
-            ->select('developers', DB::raw('COUNT(*) as total'), DB::raw('SUM(total_reviews) as pop'))
-            ->whereNotNull('developers')
-            ->where('developers', '!=', '')
-            ->where('developers', 'not like', '%,%')
+            ->select('developers', DB::raw('COUNT(*) as total'))
+            ->whereIn('developers', $famousDevs)
             ->groupBy('developers')
-            ->having('total', '>=', 4)
-            ->orderByDesc('pop')
-            ->limit(25)
-            ->get()
-            ->shuffle()
-            ->take(5);
+            ->having('total', '>=', 2)
+            ->inRandomOrder()
+            ->limit(5)
+            ->get();
 
         foreach ($devs as $dev) {
             $pool[] = [
@@ -111,25 +126,59 @@ class GenerateDailyPrompts extends Command
             ];
         }
 
-        // 6. Publisher TERKENAL saja (ambil Top berdasarkan total review Steam)
         $pubs = DB::table('games')
-            ->select('publishers', DB::raw('COUNT(*) as total'), DB::raw('SUM(total_reviews) as pop'))
-            ->whereNotNull('publishers')
-            ->where('publishers', '!=', '')
-            ->where('publishers', 'not like', '%,%')
+            ->select('publishers', DB::raw('COUNT(*) as total'))
+            ->whereIn('publishers', $famousPubs)
             ->groupBy('publishers')
-            ->having('total', '>=', 6)
-            ->orderByDesc('pop')
-            ->limit(25)
-            ->get()
-            ->shuffle()
-            ->take(5);
+            ->having('total', '>=', 3)
+            ->inRandomOrder()
+            ->limit(5)
+            ->get();
 
         foreach ($pubs as $pub) {
             $pool[] = [
                 'question_text' => "Sebutkan game yang diterbitkan (publisher) oleh {$pub->publishers}!",
                 'filter_type'   => 'publisher',
                 'filter_value'  => $pub->publishers,
+            ];
+        }
+
+        // 6. Platform (RAWG)
+        $platforms = ['Nintendo Switch', 'PlayStation 2', 'PlayStation 4', 'PlayStation 5', 'Xbox 360', 'macOS', 'Linux'];
+        foreach ($platforms as $platform) {
+            $pool[] = [
+                'question_text' => "Sebutkan game yang tersedia di platform {$platform}!",
+                'filter_type'   => 'platform',
+                'filter_value'  => $platform,
+            ];
+        }
+
+        // 7. Durasi tamat / Playtime
+        $pool[] = ['question_text' => 'Sebutkan game dengan waktu main di atas 10 jam!', 'filter_type' => 'playtime_min', 'filter_value' => '10'];
+        $pool[] = ['question_text' => 'Sebutkan game dengan waktu main di atas 15 jam!', 'filter_type' => 'playtime_min', 'filter_value' => '15'];
+        $pool[] = ['question_text' => 'Sebutkan game dengan waktu main di atas 20 jam!', 'filter_type' => 'playtime_min', 'filter_value' => '20'];
+
+        // 8. Rating usia / ESRB (RAWG)
+        $esrbs = [
+            'Mature'       => 'Mature (17+)',
+            'Teen'         => 'Teen (13+)',
+            'Everyone'     => 'Everyone (E)',
+            'Everyone 10+' => 'Everyone 10+ (E10+)',
+        ];
+        foreach ($esrbs as $val => $label) {
+            $pool[] = [
+                'question_text' => "Sebutkan game dengan rating usia ESRB {$label}!",
+                'filter_type'   => 'esrb',
+                'filter_value'  => $val,
+            ];
+        }
+
+        // 9. Toko / Distribusi (RAWG)
+        foreach (['GOG', 'Epic Games', 'PlayStation Store', 'Nintendo Store'] as $store) {
+            $pool[] = [
+                'question_text' => "Sebutkan game yang dijual di {$store}!",
+                'filter_type'   => 'store',
+                'filter_value'  => $store,
             ];
         }
 
@@ -161,6 +210,6 @@ class GenerateDailyPrompts extends Command
             ]);
         }
 
-        $this->info(count($selected) . ' soal populer & variatif berhasil dibuat!');
+        $this->info(count($selected) . ' soal variatif & populer (tanpa rating RAWG) berhasil dibuat!');
     }
 }

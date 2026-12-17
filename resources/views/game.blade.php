@@ -3,350 +3,371 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gaming Krillion — Reverse Trivia</title>
+    <title>Gaming Krillion</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
     <style>
-        .font-pixel { font-family: 'Silkscreen', monospace; }
-        .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+        body {
+            background-color: #06131c;
+            background-image: radial-gradient(circle at 50% 0%, #0d2b3e 0%, #06131c 65%);
+            font-family: 'Inter', sans-serif;
+        }
+        .font-pixel {
+            font-family: 'Press Start 2P', monospace;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+        .animate-shake {
+            animation: shake 0.25s ease-in-out;
+        }
     </style>
 </head>
-<body class="bg-[#07111a] text-slate-100 min-h-screen flex flex-col items-center justify-center p-4 font-sans">
+<body class="min-h-screen text-slate-100 flex flex-col items-center justify-center p-4">
 
-    <div id="main-card" class="w-full max-w-2xl bg-[#0b1824] border border-cyan-950 rounded-2xl shadow-2xl p-6 md:p-8">
-        <!-- Header Gameplay -->
-        <div id="game-header" class="flex items-center justify-between mb-6">
+    <main class="w-full max-w-2xl bg-[#0b1f2c]/95 border border-cyan-900/60 rounded-2xl shadow-2xl shadow-black/60 p-6 sm:p-8">
+
+        <!-- Header -->
+        <header class="flex items-start justify-between gap-4 pb-6 border-b border-cyan-900/40">
             <div>
-                <h1 class="text-xl md:text-2xl font-pixel tracking-tight text-cyan-400">GAMING KRILLION</h1>
-                <p class="text-xs text-slate-400 mt-1">Tebak game yang sah tapi paling jarang dipilih!</p>
+                <h1 class="font-pixel text-lg sm:text-2xl text-cyan-400 tracking-wide leading-relaxed">
+                    GAMING KRILLION
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-400 mt-2">
+                    Tebak game yang sah tapi paling jarang dipilih!
+                </p>
             </div>
-            <div class="text-right">
-                <span class="text-[10px] text-slate-400 uppercase font-mono-tech block">Total Skor</span>
-                <span id="total-score" class="text-2xl font-mono-tech font-extrabold text-amber-400">0</span>
+            <div class="text-right shrink-0">
+                <span class="block text-[10px] sm:text-xs uppercase tracking-widest text-slate-400">
+                    Total Skor
+                </span>
+                <span id="total-score" class="font-pixel text-lg sm:text-2xl text-amber-400 inline-block mt-1">
+                    0
+                </span>
             </div>
-        </div>
+        </header>
 
-        <!-- Screen: Start -->
-        <div id="start-screen" class="text-center py-8">
-            <p class="text-slate-300 mb-6 text-sm leading-relaxed">
-                Ada <span class="font-bold text-white">7 soal harian</span> (diacak setiap main) dengan waktu <span class="font-bold text-white">25 detik</span> per soal.<br>
-                Ketik judul game bebas. Jika salah, kamu bisa terus mencoba sampai waktu habis!
+        <!-- Start Screen -->
+        <section id="start-screen" class="py-10 text-center space-y-6">
+            <p class="text-sm sm:text-base text-slate-300 leading-relaxed max-w-md mx-auto">
+                Kamu punya <strong class="text-white">7 soal</strong> dengan waktu
+                <strong class="text-white">25 detik</strong> per soal. Semakin jarang jawaban
+                yang kamu tebak, semakin tinggi skor rarity-nya!
             </p>
-            <button id="start-btn" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-8 py-3 rounded-xl transition cursor-pointer disabled:opacity-50" disabled>
-                Memuat Soal...
-            </button>
-        </div>
-
-        <!-- Screen: Gameplay -->
-        <div id="game-screen" class="hidden">
-            <div class="flex items-center justify-between text-xs text-slate-400 mb-2 font-mono-tech">
-                <span id="question-counter">Soal 1 / 7</span>
-                <span id="timer-text" class="font-bold text-base text-emerald-400">25s</span>
+            <div>
+                <button
+                    id="start-btn"
+                    type="button"
+                    disabled
+                    class="px-7 py-3.5 rounded-xl bg-slate-600 disabled:opacity-60 enabled:bg-cyan-500 enabled:hover:bg-cyan-400 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                    Memuat Soal...
+                </button>
             </div>
-            <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden mb-6">
-                <div id="timer-bar" class="bg-emerald-400 h-full" style="width: 100%;"></div>
+        </section>
+
+        <!-- Game Screen -->
+        <section id="game-screen" class="hidden pt-6 space-y-5">
+            <!-- Progress & Timer -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs font-mono">
+                    <span id="question-counter" class="text-slate-300">Soal 1 / 7</span>
+                    <span id="timer-text" class="text-cyan-400 font-bold">25s</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div id="timer-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 100%;"></div>
+                </div>
             </div>
 
-            <h2 id="question-text" class="text-xl font-semibold text-white mb-5 leading-snug"></h2>
+            <!-- Question -->
+            <h2 id="question-text" class="text-lg sm:text-xl font-bold text-white leading-snug pt-1"></h2>
 
-            <form id="answer-form" class="flex gap-2 mb-2">
+            <!-- Input Form -->
+            <form id="answer-form" class="flex gap-2.5">
                 <input
-                    id="game-input"
+                    id="answer-input"
                     type="text"
                     autocomplete="off"
-                    placeholder="Ketik judul game lalu Enter..."
-                    class="flex-1 bg-[#07111a] border border-slate-700 focus:border-cyan-400 focus:outline-none rounded-xl px-4 py-3 text-white placeholder-slate-500"
-                />
+                    placeholder="Ketik jawabanmu..."
+                    class="flex-1 px-4 py-3 rounded-xl bg-[#071620] border border-cyan-800/80 focus:border-cyan-400 focus:outline-none text-white placeholder-slate-500 text-sm sm:text-base transition"
+                >
                 <button
                     id="submit-btn"
                     type="submit"
-                    class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-5 py-3 rounded-xl transition cursor-pointer disabled:opacity-50"
+                    class="px-5 sm:px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-sm sm:text-base transition shrink-0 cursor-pointer"
                 >
                     Kirim
                 </button>
             </form>
 
-            <!-- Pesan Konfirmasi Auto-Correct -->
-            <div id="suggestion-box" class="hidden mb-3">
-                <button type="button" id="suggestion-btn" class="text-xs text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"></button>
-                <span class="text-xs text-slate-400 ml-1">(tekan Enter untuk konfirmasi)</span>
+            <!-- Confirmation Box (Typo / Partial Match) -->
+            <div id="confirm-box" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+                <span id="confirm-text" class="text-xs sm:text-sm text-amber-300"></span>
+                <div class="flex gap-2">
+                    <button
+                        id="confirm-yes-btn"
+                        type="button"
+                        class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold cursor-pointer"
+                    >
+                        Ya, benar
+                    </button>
+                    <button
+                        id="confirm-no-btn"
+                        type="button"
+                        class="px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold cursor-pointer"
+                    >
+                        Bukan
+                    </button>
+                </div>
             </div>
 
-            <!-- Pesan Salah -->
-            <p id="inline-error" class="hidden text-xs text-rose-400 mb-3"></p>
+            <!-- Feedback & Report Button -->
+            <div class="space-y-1">
+                <p id="feedback-text" class="text-xs sm:text-sm min-h-[20px] text-rose-400"></p>
+                <button
+                    id="report-answer-btn"
+                    type="button"
+                    class="hidden text-xs text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                >
+                    Jawabanku harusnya benar? Laporkan
+                </button>
+            </div>
+        </section>
 
-            <!-- Feedback Hasil Benar / Timeout -->
-            <div id="feedback-box" class="hidden rounded-xl p-4 mb-4 border">
-                <div class="flex items-center justify-between gap-2 mb-1">
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span id="feedback-tier" class="hidden font-mono-tech text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border"></span>
-                        <span id="feedback-title" class="font-bold text-sm"></span>
+        <!-- Result Screen (Per Question) -->
+        <section id="result-screen" class="hidden pt-6 space-y-5">
+            <div class="p-5 rounded-xl bg-[#071620] border border-cyan-900/60 space-y-4">
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider text-slate-400">Jawabanmu</span>
+                        <h3 id="result-title" class="text-xl font-bold text-white mt-0.5">-</h3>
+                        <p id="result-meta" class="text-xs text-slate-400 mt-1"></p>
                     </div>
-                    <span id="feedback-score" class="font-mono-tech font-bold text-lg shrink-0"></span>
+                    <div class="text-right shrink-0">
+                        <span class="text-[11px] uppercase tracking-wider text-slate-400">Skor</span>
+                        <div id="result-score" class="font-pixel text-xl text-amber-400 mt-1">0</div>
+                    </div>
                 </div>
-                <p id="feedback-tier-msg" class="hidden text-xs font-mono-tech font-semibold mb-1"></p>
-                <p id="feedback-detail" class="text-xs text-slate-300"></p>
-                <div class="w-full bg-slate-950/60 h-2 rounded-full overflow-hidden mt-3">
-                    <div id="rarity-bar" class="h-full transition-all duration-500" style="width: 0%;"></div>
+
+                <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div id="result-bar" class="h-full bg-cyan-400 transition-all duration-700" style="width: 0%;"></div>
+                </div>
+
+                <p id="tier-desc" class="text-xs sm:text-sm text-cyan-300 font-medium"></p>
+
+                <!-- Tombol Report saat Waktu Habis -->
+                <div id="timeout-report-wrap" class="hidden pt-2 border-t border-cyan-900/40 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs text-slate-400">
+                        Jawaban terakhirmu: <strong id="timeout-last-answer" class="text-slate-200"></strong>
+                    </span>
+                    <button
+                        id="timeout-report-btn"
+                        type="button"
+                        class="text-xs text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                    >
+                        Jawabanku harusnya benar? Laporkan
+                    </button>
                 </div>
             </div>
 
             <div class="flex justify-end">
-                <button id="next-btn" class="hidden bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-6 py-2.5 rounded-xl transition cursor-pointer">
-                    Soal Berikutnya →
+                <button
+                    id="next-btn"
+                    type="button"
+                    class="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition cursor-pointer"
+                >
+                    Soal Berikutnya
                 </button>
             </div>
-        </div>
+        </section>
 
-        <!-- Screen: Summary (Krillion Style) -->
-        <div id="summary-screen" class="hidden font-mono-tech">
-            <div class="flex items-center justify-between mb-6">
-                <span class="font-pixel text-lg text-cyan-400">KRILLION</span>
-                <span class="text-xs tracking-widest text-slate-400 uppercase">Daily Dive Complete</span>
+        <!-- Summary Screen -->
+        <section id="summary-screen" class="hidden pt-6 space-y-6">
+            <div class="text-center space-y-2 py-4 border-b border-cyan-900/40">
+                <span class="text-xs uppercase tracking-widest text-slate-400">Skor Akhir</span>
+                <div id="final-score" class="font-pixel text-3xl sm:text-4xl text-amber-400">0</div>
+                <p id="final-tier-desc" class="text-sm text-cyan-300 pt-1"></p>
             </div>
 
-            <!-- Big Pixel Score + Depth -->
-            <div class="flex items-baseline gap-4 mb-6">
-                <span id="final-score" class="font-pixel text-5xl md:text-6xl text-white leading-none">0</span>
-                <span id="final-depth" class="text-sm text-cyan-400">-0m</span>
-            </div>
+            <ul id="summary-list" class="space-y-2.5 max-h-72 overflow-y-auto pr-1"></ul>
 
-            <!-- Bell Curve Distribution SVG -->
-            <div class="relative w-full mb-2">
-                <svg id="bell-curve-svg" viewBox="0 0 700 185" class="w-full h-auto overflow-visible">
-                    <defs>
-                        <linearGradient id="curveGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.45"/>
-                            <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.05"/>
-                        </linearGradient>
-                    </defs>
-                    <path id="bell-area" fill="url(#curveGrad)" />
-                    <path id="bell-stroke" fill="none" stroke="#38bdf8" stroke-width="2.5" />
-                    <line x1="0" y1="145" x2="700" y2="145" stroke="#1e293b" stroke-width="1.5" />
-                    <g id="bell-ticks" class="fill-slate-500 text-[12px]"></g>
-                    <g id="you-marker" transform="translate(0, 0)">
-                        <line x1="0" y1="128" x2="0" y2="145" stroke="#fb7185" stroke-width="2" />
-                        <circle cx="0" cy="145" r="5" fill="#fb7185" />
-                        <text x="0" y="175" text-anchor="middle" fill="#fb7185" font-size="13" font-weight="800">YOU</text>
-                    </g>
-                </svg>
-            </div>
-
-            <p id="percentile-text" class="text-xs tracking-widest uppercase text-cyan-300 mb-8">
-                BETTER THAN 0.00% OF TODAY'S PLAYERS
-            </p>
-
-            <!-- Dive Log Depth Visualization -->
-            <div class="mb-8">
-                <div class="flex items-center gap-4 text-[11px] tracking-widest text-slate-400 uppercase mb-4">
-                    <span class="text-slate-300">DIVE LOG</span>
-                    <span>DEEPER = RARER</span>
-                </div>
-
-                <div class="relative w-full h-52 border-t border-dashed border-slate-700/80 pt-2">
-                    <div class="absolute inset-x-0 top-0 flex items-center text-[10px] text-slate-600"><span class="-ml-1">0m</span></div>
-                    <div class="absolute inset-x-0 top-1/4 border-t border-dashed border-slate-800/80 text-[10px] text-slate-600">-25</div>
-                    <div class="absolute inset-x-0 top-1/2 border-t border-dashed border-slate-800/80 text-[10px] text-slate-600">-50</div>
-                    <div class="absolute inset-x-0 top-3/4 border-t border-dashed border-slate-800/80 text-[10px] text-slate-600">-75</div>
-
-                    <div id="dive-log-bars" class="relative z-10 grid grid-cols-7 h-full px-6"></div>
-                </div>
-            </div>
-
-            <!-- THE BEARING (Tier List) -->
-            <div class="mb-8">
-                <div class="flex items-center gap-3 text-[11px] tracking-widest text-slate-400 uppercase mb-3">
-                    <span>THE BEARING</span>
-                    <div class="flex-1 border-t border-dashed border-slate-700"></div>
-                </div>
-                <div id="bearing-list" class="divide-y divide-slate-800/80 text-xs"></div>
-            </div>
-
-            <div class="flex flex-col sm:flex-row gap-3">
-                <button id="share-btn" class="flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-sans font-bold py-3 rounded-xl transition cursor-pointer">
-                    Salin Hasil (Share)
-                </button>
-                <button id="reset-session-btn" class="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-sans font-bold py-3 rounded-xl transition cursor-pointer">
-                    Reset Session & Main Lagi
+            <div class="text-center pt-2">
+                <button
+                    id="play-again-btn"
+                    type="button"
+                    class="px-7 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-pointer"
+                >
+                    Main Lagi
                 </button>
             </div>
-        </div>
-    </div>
+        </section>
+    </main>
+
+    <footer class="mt-5 text-[11px] text-slate-500 text-center">
+        Data game didukung oleh <span class="text-cyan-500/80">RAWG Video Games Database</span>
+    </footer>
 
     <script>
-        const TIME_LIMIT_MS = 25000;
+        // Konfigurasi Permainan
+        const QUESTION_TIME_SECONDS = 25;
+        const SLOW_RESPONSE_THRESHOLD_MS = 3000;
+        const SLOW_COMPENSATION_SECONDS = 5;
+        const PROMPT_HISTORY_KEY = 'gk_recent_prompt_ids';
+        const MAX_HISTORY_ROUNDS = 3;
 
-        const TIERS = [
-            {
-                key: 'plankton',
-                label: 'PLANKTON',
-                range: '0-150',
-                minTotal: 0,
-                maxTotal: 150,
-                minSingle: 0,
-                textColor: 'text-slate-300',
-                badgeClass: 'bg-slate-800 text-slate-200 border-slate-600',
-                boxClass: 'bg-slate-900/80 border-slate-600/60',
-                barClass: 'bg-slate-400',
-                orbClass: 'bg-slate-300 shadow-[0_0_10px_rgba(203,213,225,0.7)]',
-                lineClass: 'bg-slate-500/60',
-                desc: 'Plankton. Plenty of ocean left down there.',
-                singleDesc: 'Plankton — jawaban umum, masih banyak pilihan langka di bawah sana.',
-            },
-            {
-                key: 'schooler',
-                label: 'SCHOOLER',
-                range: '151-250',
-                minTotal: 151,
-                maxTotal: 250,
-                minSingle: 40,
-                textColor: 'text-cyan-400',
-                badgeClass: 'bg-cyan-950 text-cyan-300 border-cyan-500/50',
-                boxClass: 'bg-cyan-950/40 border-cyan-500/40',
-                barClass: 'bg-cyan-400',
-                orbClass: 'bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.85)]',
-                lineClass: 'bg-cyan-500/60',
-                desc: 'Schooler. Swimming with the school.',
-                singleDesc: 'Schooler — lumayan populer, ikut berenang bareng rombongan.',
-            },
-            {
-                key: 'rare',
-                label: 'RARE',
-                range: '251-350',
-                minTotal: 251,
-                maxTotal: 350,
-                minSingle: 60,
-                textColor: 'text-rose-400',
-                badgeClass: 'bg-rose-950 text-rose-300 border-rose-500/50',
-                boxClass: 'bg-rose-950/40 border-rose-500/40',
-                barClass: 'bg-rose-400',
-                orbClass: 'bg-rose-400 shadow-[0_0_12px_rgba(251,113,133,0.9)]',
-                lineClass: 'bg-rose-500/70',
-                desc: 'Rare. Below the thermocline. Nice.',
-                singleDesc: 'Rare — cukup jarang dipilih. Mantap!',
-            },
-            {
-                key: 'deep_cut',
-                label: 'DEEP CUT',
-                range: '351-449',
-                minTotal: 351,
-                maxTotal: 449,
-                minSingle: 75,
-                textColor: 'text-purple-400',
-                badgeClass: 'bg-purple-950 text-purple-300 border-purple-500/60',
-                boxClass: 'bg-purple-950/50 border-purple-500/50',
-                barClass: 'bg-purple-400',
-                orbClass: 'bg-purple-400 shadow-[0_0_14px_rgba(192,132,252,0.95)]',
-                lineClass: 'bg-purple-500/80',
-                desc: 'Deep cut. Seriously deep dive.',
-                singleDesc: 'Deep cut — menyelam sangat dalam!',
-            },
-            {
-                key: 'krillion',
-                label: 'KRILLION',
-                range: '450+',
-                minTotal: 450,
-                maxTotal: Infinity,
-                minSingle: 88,
-                textColor: 'text-amber-400',
-                badgeClass: 'bg-amber-950 text-amber-300 border-amber-400/60',
-                boxClass: 'bg-amber-950/45 border-amber-400/50',
-                barClass: 'bg-amber-400',
-                orbClass: 'bg-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.95)]',
-                lineClass: 'bg-amber-400/80',
-                desc: 'One in a krillion. Trench dweller. Absurd.',
-                singleDesc: 'One in a krillion! Jawaban super langka.',
-            },
-        ];
-
-        function getTierBySingleScore(score) {
-            for (let i = TIERS.length - 1; i >= 0; i--) {
-                if (score >= TIERS[i].minSingle) return TIERS[i];
-            }
-            return TIERS[0];
-        }
-
-        function getTierByTotalScore(total) {
-            for (let i = TIERS.length - 1; i >= 0; i--) {
-                if (total >= TIERS[i].minTotal) return TIERS[i];
-            }
-            return TIERS[0];
-        }
-
-        function generateSessionId() {
-            return 'sess_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
-        }
-
-        let sessionId = localStorage.getItem('gk_session_id');
-        if (!sessionId) {
-            sessionId = generateSessionId();
-            localStorage.setItem('gk_session_id', sessionId);
-        }
-
+        // State Permainan
         let prompts = [];
         let currentIndex = 0;
+        let currentPrompt = null;
         let totalScore = 0;
-        let results = [];
-        let rafId = null;
-        let endTime = 0;
-        let isSolved = false;
+        let timeLeft = QUESTION_TIME_SECONDS;
+        let timerInterval = null;
         let isSubmitting = false;
-        let pendingSuggestion = null;
+        let compensationUsedForQuestion = false;
+        let roundResults = [];
+        let pendingSuggestion = '';
+        let lastRejectedAnswer = '';
+        let lastAttemptAnswer = '';
+        const sessionId = (crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-        const gameHeader = document.getElementById('game-header');
+        // Referensi DOM
         const startScreen = document.getElementById('start-screen');
         const gameScreen = document.getElementById('game-screen');
+        const resultScreen = document.getElementById('result-screen');
         const summaryScreen = document.getElementById('summary-screen');
+
         const startBtn = document.getElementById('start-btn');
+        const totalScoreEl = document.getElementById('total-score');
         const questionCounter = document.getElementById('question-counter');
-        const questionText = document.getElementById('question-text');
         const timerText = document.getElementById('timer-text');
         const timerBar = document.getElementById('timer-bar');
-        const answerForm = document.getElementById('answer-form');
-        const gameInput = document.getElementById('game-input');
-        const submitBtn = document.getElementById('submit-btn');
-        const suggestionBox = document.getElementById('suggestion-box');
-        const suggestionBtn = document.getElementById('suggestion-btn');
-        const inlineError = document.getElementById('inline-error');
-        const feedbackBox = document.getElementById('feedback-box');
-        const feedbackTier = document.getElementById('feedback-tier');
-        const feedbackTierMsg = document.getElementById('feedback-tier-msg');
-        const feedbackTitle = document.getElementById('feedback-title');
-        const feedbackScore = document.getElementById('feedback-score');
-        const feedbackDetail = document.getElementById('feedback-detail');
-        const rarityBar = document.getElementById('rarity-bar');
-        const nextBtn = document.getElementById('next-btn');
-        const totalScoreEl = document.getElementById('total-score');
+        const questionText = document.getElementById('question-text');
 
+        const answerForm = document.getElementById('answer-form');
+        const answerInput = document.getElementById('answer-input');
+        const submitBtn = document.getElementById('submit-btn');
+        const feedbackEl = document.getElementById('feedback-text');
+
+        const confirmBox = document.getElementById('confirm-box');
+        const confirmText = document.getElementById('confirm-text');
+        const confirmYesBtn = document.getElementById('confirm-yes-btn');
+        const confirmNoBtn = document.getElementById('confirm-no-btn');
+        const reportBtn = document.getElementById('report-answer-btn');
+
+        const resultTitle = document.getElementById('result-title');
+        const resultScore = document.getElementById('result-score');
+        const tierDesc = document.getElementById('tier-desc');
+        const resultMeta = document.getElementById('result-meta');
+        const resultBar = document.getElementById('result-bar');
+        const timeoutReportWrap = document.getElementById('timeout-report-wrap');
+        const timeoutLastAnswer = document.getElementById('timeout-last-answer');
+        const timeoutReportBtn = document.getElementById('timeout-report-btn');
+        const nextBtn = document.getElementById('next-btn');
+
+        const finalScoreEl = document.getElementById('final-score');
+        const finalTierDescEl = document.getElementById('final-tier-desc');
+        const summaryList = document.getElementById('summary-list');
+        const playAgainBtn = document.getElementById('play-again-btn');
+
+        // Helper
         function shuffleArray(arr) {
-            for (let i = arr.length - 1; i > 0; i--) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
-                [arr[i], arr[j]] = [arr[j], arr[i]];
+                [copy[i], copy[j]] = [copy[j], copy[i]];
             }
-            return arr;
+            return copy;
         }
 
-              function getRecentPromptHistory() {
+        function getRecentPromptHistory() {
             try {
-                const raw = localStorage.getItem('gk_recent_prompt_history');
+                const raw = localStorage.getItem(PROMPT_HISTORY_KEY);
                 const parsed = raw ? JSON.parse(raw) : [];
-                return Array.isArray(parsed) ? parsed.slice(-2) : [];
+                return Array.isArray(parsed) ? parsed : [];
             } catch {
                 return [];
             }
         }
 
-        function savePromptSession(sessionPromptIds) {
-            const history = getRecentPromptHistory();
-            history.push(sessionPromptIds);
-            // Simpan maksimal 2 sesi terakhir saja
-            const trimmed = history.slice(-2);
-            localStorage.setItem('gk_recent_prompt_history', JSON.stringify(trimmed));
+        function savePromptHistory(ids) {
+            try {
+                const history = getRecentPromptHistory();
+                history.push(ids);
+                while (history.length > MAX_HISTORY_ROUNDS) {
+                    history.shift();
+                }
+                localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(history));
+            } catch {
+                // Abaikan jika localStorage diblokir
+            }
         }
 
+        function getRarityLabel(score) {
+            if (score >= 85) return 'LEGENDARIS — Jawaban super langka!';
+            if (score >= 65) return 'SANGAT LANGKA — Jarang ada yang kepikiran!';
+            if (score >= 45) return 'CUKUP LANGKA — Pilihan cerdas.';
+            if (score >= 25) return 'POPULER — Cukup sering muncul.';
+            return 'MAINSTREAM — Banyak yang menebak ini.';
+        }
+
+        function showReportOption(rejectedText) {
+            lastRejectedAnswer = (rejectedText || '').trim();
+            if (lastRejectedAnswer && reportBtn) {
+                reportBtn.textContent = 'Jawabanku harusnya benar? Laporkan';
+                reportBtn.disabled = false;
+                reportBtn.classList.remove('hidden');
+            }
+        }
+
+        function hideReportOption() {
+            if (reportBtn) {
+                reportBtn.classList.add('hidden');
+            }
+        }
+
+        function hideConfirmation() {
+            confirmBox.classList.add('hidden');
+            pendingSuggestion = '';
+        }
+
+        async function sendReportRequest(answerText, buttonEl) {
+            if (!answerText || !currentPrompt || !buttonEl) return;
+            buttonEl.disabled = true;
+            buttonEl.textContent = 'Mengirim laporan...';
+
+            try {
+                const res = await fetch('/api/report-answer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        prompt_id: currentPrompt.id,
+                        submitted_answer: answerText,
+                        session_id: sessionId,
+                    }),
+                });
+                const json = await res.json();
+                buttonEl.textContent = json.message || 'Laporan terkirim!';
+            } catch (err) {
+                buttonEl.textContent = 'Gagal mengirim laporan.';
+                buttonEl.disabled = false;
+            }
+        }
+
+        // Load Soal dari API
         async function loadPrompts() {
+            startBtn.disabled = true;
+            startBtn.textContent = 'Memuat Soal...';
+            startBtn.className = 'px-7 py-3.5 rounded-xl bg-slate-600 disabled:opacity-60 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-not-allowed';
+
             try {
                 const history = getRecentPromptHistory();
                 const excludeIds = [...new Set(history.flat())];
@@ -361,8 +382,9 @@
                 if (prompts.length > 0) {
                     startBtn.textContent = 'Mulai Main';
                     startBtn.disabled = false;
+                    startBtn.className = 'px-7 py-3.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-pointer';
                 } else {
-                    startBtn.textContent = 'Belum Ada Soal Hari Ini';
+                    startBtn.textContent = 'Belum Ada Soal Tersedia';
                 }
             } catch (err) {
                 startBtn.textContent = 'Gagal Memuat Soal';
@@ -370,134 +392,155 @@
             }
         }
 
+        // Timer
+        function updateTimerUI() {
+            const clamped = Math.max(0, timeLeft);
+            const pct = Math.min(100, (clamped / QUESTION_TIME_SECONDS) * 100);
+            timerText.textContent = `${clamped}s`;
+            timerBar.style.width = `${pct}%`;
 
-        startBtn.addEventListener('click', () => {
-            startScreen.classList.add('hidden');
-            gameScreen.classList.remove('hidden');
-            showQuestion();
-        });
-
-        function showQuestion() {
-            const prompt = prompts[currentIndex];
-            isSolved = false;
-            isSubmitting = false;
-            pendingSuggestion = null;
-
-            questionCounter.textContent = `Soal ${currentIndex + 1} / ${prompts.length}`;
-            questionText.textContent = prompt.question_text;
-
-            gameInput.value = '';
-            gameInput.disabled = false;
-            submitBtn.disabled = false;
-            gameInput.focus();
-
-            suggestionBox.classList.add('hidden');
-            inlineError.classList.add('hidden');
-            feedbackBox.classList.add('hidden');
-            nextBtn.classList.add('hidden');
-
-            cancelAnimationFrame(rafId);
-            endTime = Date.now() + TIME_LIMIT_MS;
-            tickTimer();
+            if (clamped <= 6) {
+                timerText.className = 'text-rose-400 font-bold';
+                timerBar.className = 'h-full bg-rose-500 transition-all duration-300';
+            } else if (clamped <= 12) {
+                timerText.className = 'text-amber-400 font-bold';
+                timerBar.className = 'h-full bg-amber-400 transition-all duration-300';
+            } else {
+                timerText.className = 'text-cyan-400 font-bold';
+                timerBar.className = 'h-full bg-emerald-400 transition-all duration-300';
+            }
         }
 
-        function tickTimer() {
-            if (isSolved) return;
-
-            const remainingMs = Math.max(0, endTime - Date.now());
-            const pct = (remainingMs / TIME_LIMIT_MS) * 100;
-            const sec = Math.ceil(remainingMs / 1000);
-
-            timerBar.style.width = `${pct}%`;
-            timerText.textContent = `${sec}s`;
-
-            if (sec <= 7) {
-                timerBar.className = 'bg-rose-500 h-full';
-                timerText.className = 'font-bold text-base text-rose-400';
-            } else {
-                timerBar.className = 'bg-emerald-400 h-full';
-                timerText.className = 'font-bold text-base text-emerald-400';
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
             }
+        }
 
-            if (remainingMs <= 0) {
-                handleTimeout();
-                return;
-            }
+        function startTimer() {
+            stopTimer();
+            timeLeft = QUESTION_TIME_SECONDS;
+            updateTimerUI();
 
-            rafId = requestAnimationFrame(tickTimer);
+            timerInterval = setInterval(() => {
+                if (isSubmitting) return;
+                timeLeft -= 1;
+                updateTimerUI();
+
+                if (timeLeft <= 0) {
+                    stopTimer();
+                    handleTimeout();
+                }
+            }, 1000);
+        }
+
+        // Alur Permainan
+        function startGame() {
+            currentIndex = 0;
+            totalScore = 0;
+            roundResults = [];
+            totalScoreEl.textContent = '0';
+
+            savePromptHistory(prompts.map(p => p.id));
+
+            startScreen.classList.add('hidden');
+            summaryScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+
+            showCurrentQuestion();
+        }
+
+        function showCurrentQuestion() {
+            currentPrompt = prompts[currentIndex];
+            compensationUsedForQuestion = false;
+            isSubmitting = false;
+            lastRejectedAnswer = '';
+            lastAttemptAnswer = '';
+
+            questionCounter.textContent = `Soal ${currentIndex + 1} / ${prompts.length}`;
+            questionText.textContent = currentPrompt.question_text;
+
+            answerInput.value = '';
+            answerInput.disabled = false;
+            submitBtn.disabled = false;
+            feedbackEl.textContent = '';
+            feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-rose-400';
+
+            hideConfirmation();
+            hideReportOption();
+            timeoutReportWrap.classList.add('hidden');
+
+            resultScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+
+            setTimeout(() => answerInput.focus(), 50);
+            startTimer();
         }
 
         async function handleTimeout() {
-            if (isSolved) return;
-            cancelAnimationFrame(rafId);
-            timerBar.style.width = '0%';
-            timerText.textContent = '0s';
-
-            const currentText = (pendingSuggestion || gameInput.value).trim();
-
-            if (currentText.length >= 2) {
-                await sendAnswer(currentText, true, true);
-                if (isSolved) return;
+            const currentInputVal = answerInput.value.trim();
+            if (currentInputVal) {
+                lastAttemptAnswer = currentInputVal;
             }
 
-            isSolved = true;
-            gameInput.disabled = true;
+            hideConfirmation();
+            hideReportOption();
+            answerInput.disabled = true;
             submitBtn.disabled = true;
-            suggestionBox.classList.add('hidden');
-            inlineError.classList.add('hidden');
 
-            results.push({
-                question: prompts[currentIndex].question_text,
-                title: currentText ? currentText : 'Waktu Habis',
+            try {
+                await fetch('/api/submit-answer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        prompt_id: currentPrompt.id,
+                        answer_text: '',
+                        session_id: sessionId,
+                        confirmed: false,
+                        is_timeout: true,
+                    }),
+                });
+            } catch {
+                // Tetap lanjut ke layar hasil jika timeout gagal tercatat
+            }
+
+            showResult({
+                title: 'Waktu Habis!',
                 score: 0,
-                valid: false
+                meta: 'Tidak ada jawaban tepat waktu.',
+                desc: 'Skor 0 — coba lebih cepat di soal berikutnya.',
+                isTimeout: true,
             });
-
-            showFeedback(
-                false,
-                'Waktu habis!',
-                '+0',
-                currentText ? `Jawaban "${currentText}" tidak valid atau tidak ditemukan.` : 'Tidak ada jawaban yang dikirim.',
-                0
-            );
         }
 
-        gameInput.addEventListener('input', () => {
-            if (pendingSuggestion) {
-                pendingSuggestion = null;
-                suggestionBox.classList.add('hidden');
-            }
-        });
+        async function submitAnswer(rawText, confirmed = false) {
+            const cleaned = (rawText || '').trim();
+            if (!cleaned || isSubmitting) return;
 
-        suggestionBtn.addEventListener('click', () => {
-            if (pendingSuggestion && !isSolved) {
-                sendAnswer(pendingSuggestion, true, false);
-            }
-        });
-
-        answerForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (isSolved || isSubmitting) return;
-
-            if (pendingSuggestion) {
-                await sendAnswer(pendingSuggestion, true, false);
-                return;
-            }
-
-            const answerText = gameInput.value.trim();
-            if (answerText.length < 2) return;
-
-            await sendAnswer(answerText, false, false);
-        });
-
-        async function sendAnswer(answerText, confirmed, isTimeout) {
-            if (isSolved || isSubmitting) return;
+            lastAttemptAnswer = cleaned;
             isSubmitting = true;
             submitBtn.disabled = true;
-            inlineError.classList.add('hidden');
-            suggestionBox.classList.add('hidden');
+            hideConfirmation();
+            hideReportOption();
 
-            const prompt = prompts[currentIndex];
+            feedbackEl.textContent = 'Memeriksa jawaban...';
+            feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-slate-400';
+
+            const applySlowCompensation = () => {
+                if (compensationUsedForQuestion || !isSubmitting) return;
+                compensationUsedForQuestion = true;
+                timeLeft += SLOW_COMPENSATION_SECONDS;
+                updateTimerUI();
+                feedbackEl.textContent = `Database agak lambat (>3 detik). Kamu dapat bonus waktu +${SLOW_COMPENSATION_SECONDS} detik!`;
+                feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-emerald-400';
+            };
+
+            const slowTimerId = setTimeout(applySlowCompensation, SLOW_RESPONSE_THRESHOLD_MS);
 
             try {
                 const res = await fetch('/api/submit-answer', {
@@ -507,246 +550,189 @@
                         'Accept': 'application/json',
                     },
                     body: JSON.stringify({
-                        prompt_id: prompt.id,
-                        answer_text: answerText,
+                        prompt_id: currentPrompt.id,
+                        answer_text: cleaned,
                         session_id: sessionId,
                         confirmed: confirmed,
-                        is_timeout: isTimeout,
-                    })
+                        is_timeout: false,
+                    }),
                 });
 
                 const data = await res.json();
 
-                if (res.status === 422 && data.locked) {
-                    isSolved = true;
-                    cancelAnimationFrame(rafId);
-                    gameInput.disabled = true;
-                    results.push({ question: prompt.question_text, title: 'Sudah dijawab', score: 0, valid: false });
-                    showFeedback(false, 'Sudah Dijawab', '+0', data.message, 0);
-                    return;
-                }
-
                 if (data.needs_confirmation && data.suggestion) {
                     pendingSuggestion = data.suggestion;
-                    suggestionBtn.textContent = `Maksudmu "${data.suggestion}"?`;
-                    suggestionBox.classList.remove('hidden');
-                    gameInput.focus();
+                    confirmText.textContent = data.message || `Maksud kamu: ${data.suggestion}?`;
+                    confirmBox.classList.remove('hidden');
+                    feedbackEl.textContent = '';
+                    isSubmitting = false;
+                    submitBtn.disabled = false;
                     return;
                 }
 
                 if (data.valid) {
-                    isSolved = true;
-                    cancelAnimationFrame(rafId);
-                    pendingSuggestion = null;
-                    gameInput.disabled = true;
+                    stopTimer();
+                    const gained = Math.round((Number(data.score) || 0) * 100) / 100;
+                    totalScore = Math.round((totalScore + gained) * 100) / 100;
+                    totalScoreEl.textContent = totalScore.toFixed(0);
 
-                    const scoreNum = Number(data.score);
-                    totalScore += scoreNum;
-                    totalScoreEl.textContent = Math.round(totalScore);
-                    results.push({
-                        question: prompt.question_text,
-                        title: data.game.title,
-                        score: scoreNum,
-                        valid: true
+                    const metaParts = [];
+                    if (data.game && data.game.release_year) metaParts.push(data.game.release_year);
+                    if (data.total_reviews) metaParts.push(`Metric: ${Number(data.total_reviews).toLocaleString('id-ID')}`);
+
+                    showResult({
+                        title: data.game ? data.game.title : cleaned,
+                        score: gained,
+                        meta: metaParts.join(' • '),
+                        desc: getRarityLabel(gained),
+                        isTimeout: false,
                     });
-
-                    showFeedback(
-                        true,
-                        `${data.game.title} (${data.game.release_year})`,
-                        `+${scoreNum.toFixed(2)}`,
-                        `Total review Steam: ${Number(data.total_reviews).toLocaleString('id-ID')} • Dipilih ${data.pick_percentage}% pemain lain`,
-                        scoreNum
-                    );
                 } else {
-                    pendingSuggestion = null;
-                    if (!isTimeout) {
-                        inlineError.textContent = data.message || 'Jawaban salah, coba lagi!';
-                        inlineError.classList.remove('hidden');
-                        gameInput.value = '';
-                        gameInput.focus();
-                    }
+                    const errMsg = data.message || 'Jawaban tidak valid. Coba lagi!';
+                    feedbackEl.textContent = errMsg;
+                    feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-rose-400 animate-shake';
+                    setTimeout(() => feedbackEl.classList.remove('animate-shake'), 300);
+
+                    showReportOption(cleaned);
+                    answerInput.select();
                 }
             } catch (err) {
+                feedbackEl.textContent = 'Terjadi kesalahan saat memeriksa jawaban.';
+                feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-rose-400';
                 console.error(err);
-                if (!isTimeout) {
-                    inlineError.textContent = 'Gagal terhubung ke server. Coba lagi!';
-                    inlineError.classList.remove('hidden');
-                }
             } finally {
+                clearTimeout(slowTimerId);
                 isSubmitting = false;
-                if (!isSolved) {
-                    submitBtn.disabled = false;
-                }
+                submitBtn.disabled = false;
             }
         }
 
-        function showFeedback(isValid, title, scoreText, detail, barScore) {
-            feedbackBox.className = 'rounded-xl p-4 mb-4 border';
+        function showResult({ title, score, meta, desc, isTimeout }) {
+            roundResults.push({
+                question: currentPrompt.question_text,
+                answer: title,
+                score: score,
+                isTimeout: isTimeout,
+            });
 
-            if (isValid) {
-                const tier = getTierBySingleScore(barScore);
-                feedbackBox.classList.add(...tier.boxClass.split(' '));
+            resultTitle.textContent = title;
+            resultScore.textContent = Number(score).toFixed(1);
+            resultMeta.textContent = meta || '';
+            tierDesc.textContent = desc || '';
+            resultBar.style.width = `${Math.min(100, Math.max(0, score))}%`;
+            resultBar.className = score >= 65
+                ? 'h-full bg-amber-400 transition-all duration-700'
+                : score > 0
+                    ? 'h-full bg-cyan-400 transition-all duration-700'
+                    : 'h-full bg-rose-500 transition-all duration-700';
 
-                feedbackTier.textContent = tier.label;
-                feedbackTier.className = `font-mono-tech text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${tier.badgeClass}`;
-
-                feedbackTierMsg.textContent = tier.singleDesc;
-                feedbackTierMsg.className = `text-xs font-mono-tech font-semibold mb-1 ${tier.textColor}`;
-
-                feedbackTitle.className = `font-bold text-sm text-white`;
-                feedbackScore.className = `font-mono-tech font-bold text-lg shrink-0 ${tier.textColor}`;
-                rarityBar.className = `h-full transition-all duration-500 ${tier.barClass}`;
+            // Tampilkan tombol report jika waktu habis & pemain sempat mengetik/submit
+            if (isTimeout && lastAttemptAnswer) {
+                timeoutLastAnswer.textContent = `"${lastAttemptAnswer}"`;
+                timeoutReportBtn.textContent = 'Jawabanku harusnya benar? Laporkan';
+                timeoutReportBtn.disabled = false;
+                timeoutReportWrap.classList.remove('hidden');
             } else {
-                feedbackBox.classList.add('bg-rose-950/50', 'border-rose-500/40');
-                feedbackTier.className = 'hidden';
-                feedbackTierMsg.className = 'hidden';
-                feedbackTitle.className = 'font-bold text-sm text-rose-400';
-                feedbackScore.className = 'font-mono-tech font-bold text-lg shrink-0 text-rose-400';
-                rarityBar.className = 'h-full transition-all duration-500 bg-rose-500';
+                timeoutReportWrap.classList.add('hidden');
             }
 
-            feedbackTitle.textContent = title;
-            feedbackScore.textContent = scoreText;
-            feedbackDetail.textContent = detail;
-            rarityBar.style.width = `${Math.min(100, Math.max(0, barScore))}%`;
+            nextBtn.textContent = (currentIndex + 1 >= prompts.length)
+                ? 'Lihat Ringkasan'
+                : 'Soal Berikutnya';
 
-            nextBtn.textContent = currentIndex < prompts.length - 1 ? 'Soal Berikutnya →' : 'Lihat Hasil Akhir';
-            nextBtn.classList.remove('hidden');
+            gameScreen.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+        }
+
+        function showSummary() {
+            const maxPossible = prompts.length * 100;
+            finalScoreEl.textContent = totalScore.toFixed(1);
+
+            const ratio = maxPossible > 0 ? totalScore / maxPossible : 0;
+            if (ratio >= 0.7) {
+                finalTierDescEl.textContent = 'Ensiklopedia Gaming! Jawabanmu hampir selalu tak terduga.';
+            } else if (ratio >= 0.45) {
+                finalTierDescEl.textContent = 'Keren! Wawasan gaming kamu di atas rata-rata.';
+            } else if (ratio > 0) {
+                finalTierDescEl.textContent = 'Lumayan! Coba cari jawaban yang lebih niche di ronde berikutnya.';
+            } else {
+                finalTierDescEl.textContent = 'Belum dapat poin — ayo coba lagi!';
+            }
+
+            summaryList.innerHTML = '';
+            roundResults.forEach((item, idx) => {
+                const li = document.createElement('li');
+                li.className = 'p-3 rounded-xl bg-[#071620] border border-cyan-900/50 flex items-center justify-between gap-3';
+                li.innerHTML = `
+                    <div class="min-w-0">
+                        <p class="text-[11px] text-slate-400 truncate">Soal ${idx + 1}: ${item.question}</p>
+                        <p class="text-sm font-semibold ${item.score > 0 ? 'text-white' : 'text-rose-400'} truncate">${item.answer}</p>
+                    </div>
+                    <span class="font-pixel text-xs ${item.score > 0 ? 'text-amber-400' : 'text-slate-500'} shrink-0">
+                        +${Number(item.score).toFixed(1)}
+                    </span>
+                `;
+                summaryList.appendChild(li);
+            });
+
+            resultScreen.classList.add('hidden');
+            summaryScreen.classList.remove('hidden');
+        }
+
+        // Event Listeners
+        startBtn.addEventListener('click', startGame);
+
+        answerInput.addEventListener('input', () => {
+            const val = answerInput.value.trim();
+            if (val) {
+                lastAttemptAnswer = val;
+            }
+        });
+
+        answerForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitAnswer(answerInput.value, false);
+        });
+
+        confirmYesBtn.addEventListener('click', () => {
+            if (!pendingSuggestion) return;
+            answerInput.value = pendingSuggestion;
+            submitAnswer(pendingSuggestion, true);
+        });
+
+        confirmNoBtn.addEventListener('click', () => {
+            hideConfirmation();
+            answerInput.focus();
+        });
+
+        if (reportBtn) {
+            reportBtn.addEventListener('click', () => {
+                sendReportRequest(lastRejectedAnswer, reportBtn);
+            });
+        }
+
+        if (timeoutReportBtn) {
+            timeoutReportBtn.addEventListener('click', () => {
+                sendReportRequest(lastAttemptAnswer, timeoutReportBtn);
+            });
         }
 
         nextBtn.addEventListener('click', () => {
-            currentIndex++;
-            if (currentIndex < prompts.length) {
-                showQuestion();
-            } else {
+            currentIndex += 1;
+            if (currentIndex >= prompts.length) {
                 showSummary();
+            } else {
+                showCurrentQuestion();
             }
         });
 
-        function showSummary() {
-            gameHeader.classList.add('hidden');
-            gameScreen.classList.add('hidden');
-            summaryScreen.classList.remove('hidden');
-
-            const roundedTotal = Math.round(totalScore);
-            const depthMeters = roundedTotal * 10;
-
-            document.getElementById('final-score').textContent = roundedTotal;
-            document.getElementById('final-depth').textContent = `-${depthMeters.toLocaleString('en-US')}m`;
-
-            renderBellCurve(roundedTotal);
-            renderDiveLog();
-            renderBearing(roundedTotal);
-        }
-
-        function renderBellCurve(score) {
-            const mean = 300;
-            const std = 100;
-            const maxX = 700;
-            const baseY = 145;
-            const maxHeight = 120;
-
-            let points = [];
-            for (let x = 0; x <= maxX; x += 5) {
-                const z = (x - mean) / std;
-                const y = Math.exp(-0.5 * z * z);
-                const svgY = baseY - (y * maxHeight);
-                points.push(`${x},${svgY.toFixed(2)}`);
-            }
-
-            document.getElementById('bell-stroke').setAttribute('d', 'M ' + points.join(' L '));
-            document.getElementById('bell-area').setAttribute('d', `M 0,${baseY} L ` + points.join(' L ') + ` L ${maxX},${baseY} Z`);
-
-            const ticksEl = document.getElementById('bell-ticks');
-            ticksEl.innerHTML = [0, 100, 200, 300, 400, 500, 600, 700].map(v => {
-                const anchor = v === 0 ? 'start' : (v === 700 ? 'end' : 'middle');
-                return `
-                    <line x1="${v}" y1="${baseY}" x2="${v}" y2="${baseY + 5}" stroke="#334155" stroke-width="1" />
-                    <text x="${v}" y="${baseY + 18}" text-anchor="${anchor}">${v}</text>
-                `;
-            }).join('');
-
-            const clampedScore = Math.max(0, Math.min(maxX, score));
-            document.getElementById('you-marker').setAttribute('transform', `translate(${clampedScore}, 0)`);
-
-            const zScore = (clampedScore - mean) / std;
-            const percentile = normalCDF(zScore) * 100;
-            document.getElementById('percentile-text').textContent =
-                `BETTER THAN ${percentile.toFixed(2)}% OF TODAY'S PLAYERS`;
-        }
-
-        function normalCDF(z) {
-            const t = 1 / (1 + 0.2316419 * Math.abs(z));
-            const d = 0.3989423 * Math.exp(-z * z / 2);
-            let p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-            return z > 0 ? 1 - p : p;
-        }
-
-        function renderDiveLog() {
-            const container = document.getElementById('dive-log-bars');
-            container.innerHTML = results.map((r, i) => {
-                const depthPct = r.valid ? Math.min(95, Math.max(10, r.score)) : 8;
-                const tier = r.valid ? getTierBySingleScore(r.score) : null;
-                const lineColor = tier ? tier.lineClass : 'bg-rose-500/80';
-                const orbColor = tier ? tier.orbClass : 'bg-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.9)]';
-
-                return `
-                    <div class="relative flex flex-col items-center h-full group" title="#${i + 1}: ${r.title} (${r.score.toFixed(2)})">
-                        <div class="w-[1.5px] ${lineColor}" style="height: ${depthPct}%;"></div>
-                        <div class="w-3 h-3 rounded-full ${orbColor} -mt-1"></div>
-                        <div class="opacity-0 group-hover:opacity-100 transition absolute bottom-0 bg-slate-900 border border-slate-700 text-[10px] px-2 py-1 rounded whitespace-nowrap pointer-events-none z-20">
-                            ${r.title} (${Math.round(r.score)})
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function renderBearing(total) {
-            const currentTier = getTierByTotalScore(total);
-            const list = document.getElementById('bearing-list');
-
-            list.innerHTML = TIERS.map(t => {
-                const isCurrent = t.key === currentTier.key;
-                return `
-                    <div class="flex items-center gap-4 py-2.5 px-2 rounded transition ${isCurrent ? 'bg-slate-800/50' : 'opacity-50'}">
-                        <span class="w-2.5 h-2.5 rounded-full shrink-0 ${t.barClass}"></span>
-                        <span class="w-16 font-bold shrink-0 ${t.textColor}">${t.range}</span>
-                        <span class="${isCurrent ? 'text-white font-bold' : 'text-slate-400'}">${t.desc}</span>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        document.getElementById('share-btn').addEventListener('click', () => {
-            const bars = results.map(r => {
-                if (!r.valid) return '⬛';
-                const t = getTierBySingleScore(r.score);
-                if (t.key === 'krillion') return '🟨';
-                if (t.key === 'deep_cut') return '🟪';
-                if (t.key === 'rare') return '🟥';
-                if (t.key === 'schooler') return '🟦';
-                return '⬜';
-            }).join('');
-
-            const shareText = `Gaming Krillion\nSkor: ${Math.round(totalScore)} / ${prompts.length * 100}\n${bars}`;
-            navigator.clipboard.writeText(shareText);
-
-            const shareBtn = document.getElementById('share-btn');
-            shareBtn.textContent = 'Tersalin!';
-            setTimeout(() => shareBtn.textContent = 'Salin Hasil (Share)', 2000);
+        playAgainBtn.addEventListener('click', async () => {
+            summaryScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            await loadPrompts();
         });
 
-        // Reset session agar bisa langsung mengulang game dari awal
-              document.getElementById('reset-session-btn').addEventListener('click', () => {
-            if (prompts.length > 0) {
-                savePromptSession(prompts.map(p => p.id));
-            }
-            localStorage.setItem('gk_session_id', generateSessionId());
-            location.reload();
-        });
-
-
+        // Mulai muat soal saat halaman dibuka
         loadPrompts();
     </script>
 </body>
