@@ -42,6 +42,7 @@ class GameTriviaController extends Controller
             'valorant_team_year'  => 1,
             // Pokémon
             'pokemon_type'        => 1,
+            'pokemon_dual_type'   => 1,
             'pokemon_gen'         => 1,
             'pokemon_legendary'   => 1,
             'pokemon_mega'        => 1,
@@ -319,11 +320,31 @@ class GameTriviaController extends Controller
         return match ($prompt->filter_type) {
             'pokemon_type' => strcasecmp((string) ($attrs['type_1'] ?? ''), $value) === 0
                 || strcasecmp((string) ($attrs['type_2'] ?? ''), $value) === 0,
+            'pokemon_dual_type' => $this->matchesDualType($attrs, $value),
             'pokemon_gen'       => (int) ($attrs['generation'] ?? 0) === (int) $value,
             'pokemon_legendary' => (bool) ($attrs['is_legendary'] ?? false) === true,
             'pokemon_mega'      => (bool) ($attrs['is_mega'] ?? false) === true,
             default             => false,
         };
+    }
+
+    private function matchesDualType(array $attrs, string $filterValue): bool
+    {
+        $requiredTypes = array_values(array_filter(array_map(
+            fn ($t) => strtolower(trim($t)),
+            explode(',', $filterValue)
+        )));
+
+        if (count($requiredTypes) !== 2) {
+            return false;
+        }
+
+        $pokemonTypes = array_values(array_filter([
+            strtolower(trim((string) ($attrs['type_1'] ?? ''))),
+            strtolower(trim((string) ($attrs['type_2'] ?? ''))),
+        ]));
+
+        return count(array_diff($requiredTypes, $pokemonTypes)) === 0;
     }
 
     /* =========================================================================
@@ -529,14 +550,15 @@ class GameTriviaController extends Controller
     }
 
     /* =========================================================================
-     * GAME UMUM (Fallback untuk soal non-Pokémon & non-Valorant)
+     * GAME UMUM (Fallback: tabel games + trivia_items domain game & alias)
      * ========================================================================= */
 
     private function handleGeneralGameAnswer(string $input, object $prompt, string $sessionId, bool $confirmed)
     {
         $normalizedInput = $this->normalizeTitle($input);
+        $inputLen = strlen($normalizedInput);
 
-        if ($normalizedInput === '') {
+        if ($inputLen < 1) {
             return response()->json([
                 'valid'   => false,
                 'found'   => false,
@@ -545,30 +567,185 @@ class GameTriviaController extends Controller
             ]);
         }
 
-        $items = Cache::remember('gk_general_games_index_v1', 3600, function () {
-            if (!Schema::hasTable('games')) {
-                return [];
+        $items = Cache::remember('gk_general_games_index_v2', 3600, function () {
+            $aliasMap = [];
+            $triviaGameItems = [];
+
+            if (Schema::hasTable('trivia_items')) {
+                $triviaRows = DB::table('trivia_items')
+                    ->whereNotIn('domain', ['pokemon', 'valorant_agent', 'valorant_map', 'valorant_team'])
+                    ->get(['id', 'name', 'aliases', 'attributes', 'base_rarity_score']);
+
+                foreach ($triviaRows as $tr) {
+                    $normName = $this->normalizeTitle((string) $tr->name);
+                    if ($normName === '') {
+                        continue;
+                    }
+
+                    $aliases = json_decode((string) ($tr->aliases ?? '[]'), true) ?: [];
+                    $norms = [$normName];
+
+                    foreach ($aliases as $alias) {
+                        $normAlias = $this->normalizeTitle((string) $alias);
+                        if ($normAlias !== '') {
+                            $aliasMap[$normName][] = $normAlias;
+                            $norms[] = $normAlias;
+                        }
+                    }
+
+                    $attrs = json_decode((string) ($tr->attributes ?? '{}'), true) ?: [];
+
+                    $triviaGameItems[$normName] = [
+                        'id'               => $tr->id,
+                        'title'            => $tr->name,
+                        'norm'             => $normName,
+                        'norms'            => array_values(array_unique(array_filter($norms))),
+                        'release_year'     => isset($attrs['release_year']) ? (int) $attrs['release_year'] : (isset($attrs['year']) ? (int) $attrs['year'] : null),
+                        'developers'       => $this->normalizeFieldToText($attrs['developers'] ?? ''),
+                        'publishers'       => $this->normalizeFieldToText($attrs['publishers'] ?? ''),
+                        'genres'           => $this->normalizeFieldToText($attrs['genres'] ?? ($attrs['tags'] ?? '')),
+                        'platforms'        => $this->normalizeFieldToText($attrs['platforms'] ?? ''),
+                        'stores'           => $this->normalizeFieldToText($attrs['stores'] ?? ''),
+                        'esrb_rating'      => strtolower(trim((string) ($attrs['esrb_rating'] ?? ''))),
+                        'playtime'         => isset($attrs['playtime']) && is_numeric($attrs['playtime']) ? (float) $attrs['playtime'] : null,
+                        'metacritic_score' => isset($attrs['metacritic_score']) && is_numeric($attrs['metacritic_score']) ? (float) $attrs['metacritic_score'] : null,
+                        'total_reviews'    => (int) ($attrs['total_reviews'] ?? 0),
+                        'rarity'           => (float) ($tr->base_rarity_score ?? 50.0),
+                        'from_games'       => false,
+                    ];
+                }
             }
 
-            return DB::table('games')
-                ->get(['id', 'title', 'release_year', 'genres', 'total_reviews', 'base_rarity_score'])
-                ->map(fn ($row) => [
-                    'id'            => $row->id,
-                    'title'         => $row->title,
-                    'norm'          => $this->normalizeTitle((string) $row->title),
-                    'release_year'  => $row->release_year ?? null,
-                    'genres'        => strtolower((string) ($row->genres ?? '')),
-                    'total_reviews' => (int) ($row->total_reviews ?? 0),
-                    'rarity'        => (float) ($row->base_rarity_score ?? 50.0),
-                ])
-                ->all();
+            $results = [];
+            $seenNorms = [];
+
+            if (Schema::hasTable('games')) {
+                $gameRows = DB::table('games')->get([
+                    'id',
+                    'title',
+                    'release_year',
+                    'developers',
+                    'publishers',
+                    'genres',
+                    'platforms',
+                    'playtime',
+                    'esrb_rating',
+                    'stores',
+                    'metacritic_score',
+                    'total_reviews',
+                    'base_rarity_score',
+                ]);
+
+                foreach ($gameRows as $row) {
+                    $normTitle = $this->normalizeTitle((string) $row->title);
+                    $norms = [$normTitle];
+
+                    if (!empty($aliasMap[$normTitle])) {
+                        $norms = array_merge($norms, $aliasMap[$normTitle]);
+                    }
+
+                    $seenNorms[$normTitle] = true;
+                    $results[] = [
+                        'id'               => $row->id,
+                        'title'            => $row->title,
+                        'norm'             => $normTitle,
+                        'norms'            => array_values(array_unique(array_filter($norms))),
+                        'release_year'     => $row->release_year !== null ? (int) $row->release_year : null,
+                        'developers'       => $this->normalizeFieldToText($row->developers ?? ''),
+                        'publishers'       => $this->normalizeFieldToText($row->publishers ?? ''),
+                        'genres'           => $this->normalizeFieldToText($row->genres ?? ''),
+                        'platforms'        => $this->normalizeFieldToText($row->platforms ?? ''),
+                        'stores'           => $this->normalizeFieldToText($row->stores ?? ''),
+                        'esrb_rating'      => strtolower(trim((string) ($row->esrb_rating ?? ''))),
+                        'playtime'         => $row->playtime !== null && is_numeric($row->playtime) ? (float) $row->playtime : null,
+                        'metacritic_score' => $row->metacritic_score !== null && is_numeric($row->metacritic_score) ? (float) $row->metacritic_score : null,
+                        'total_reviews'    => (int) ($row->total_reviews ?? 0),
+                        'rarity'           => (float) ($row->base_rarity_score ?? 50.0),
+                        'from_games'       => true,
+                    ];
+                }
+            }
+
+            // Tambahkan item dari trivia_items yang tidak ada persis di tabel games (mis. "Grand Theft Auto V")
+            foreach ($triviaGameItems as $normName => $trItem) {
+                if (!isset($seenNorms[$normName])) {
+                    $results[] = $trItem;
+                }
+            }
+
+            return $results;
         });
 
+        // 1. Exact match (judul atau alias)
         $matched = null;
         foreach ($items as $item) {
-            if ($item['norm'] === $normalizedInput) {
+            if (in_array($normalizedInput, $item['norms'], true)) {
                 $matched = $item;
                 break;
+            }
+        }
+
+        // 2. Partial match (hanya untuk game yang sesuai kategori soal)
+        if (!$matched && $inputLen >= 4) {
+            $partialMatch = null;
+            foreach ($items as $item) {
+                if (!$this->checkGeneralGameMatchesPrompt($item, $prompt)) {
+                    continue;
+                }
+                foreach ($item['norms'] as $norm) {
+                    if (str_starts_with($norm, $normalizedInput) || str_contains($norm, $normalizedInput)) {
+                        $partialMatch = $item;
+                        break 2;
+                    }
+                }
+            }
+
+            if ($partialMatch) {
+                if (!$confirmed) {
+                    return response()->json([
+                        'valid'              => false,
+                        'needs_confirmation' => true,
+                        'suggestion'         => $partialMatch['title'],
+                        'message'            => "Maksud kamu: {$partialMatch['title']}?",
+                    ]);
+                }
+                $matched = $partialMatch;
+            }
+        }
+
+        // 3. Typo tolerance / Levenshtein (hanya untuk game yang sesuai kategori soal)
+        if (!$matched) {
+            $maxDist = $this->maxAllowedTypoDistance($inputLen);
+            if ($maxDist > 0) {
+                $bestDist = PHP_INT_MAX;
+                $bestItem = null;
+
+                foreach ($items as $item) {
+                    if (!$this->checkGeneralGameMatchesPrompt($item, $prompt)) {
+                        continue;
+                    }
+                    foreach ($item['norms'] as $norm) {
+                        if (abs(strlen($norm) - $inputLen) > $maxDist) {
+                            continue;
+                        }
+                        $dist = levenshtein($normalizedInput, $norm);
+                        if ($dist <= $maxDist && $dist < $bestDist) {
+                            $bestDist = $dist;
+                            $bestItem = $item;
+                        }
+                    }
+                }
+
+                if ($bestItem && !$confirmed) {
+                    return response()->json([
+                        'valid'              => false,
+                        'needs_confirmation' => true,
+                        'suggestion'         => $bestItem['title'],
+                        'message'            => "Maksud kamu: {$bestItem['title']}?",
+                    ]);
+                }
+
+                $matched = $bestItem;
             }
         }
 
@@ -581,13 +758,28 @@ class GameTriviaController extends Controller
             ]);
         }
 
+        if (!$this->checkGeneralGameMatchesPrompt($matched, $prompt)) {
+            return response()->json([
+                'valid'   => false,
+                'found'   => true,
+                'game'    => [
+                    'id'           => $matched['id'],
+                    'title'        => $matched['title'],
+                    'release_year' => $matched['release_year'],
+                ],
+                'score'   => 0,
+                'message' => "\"{$matched['title']}\" tidak sesuai dengan kategori soal. Coba lagi!",
+            ]);
+        }
+
         $rarityData = $this->recordAndCalculateLiveRarity(
             (int) $prompt->id,
             'game',
             (int) $matched['id'],
             (string) $matched['title'],
             $sessionId,
-            (float) $matched['rarity']
+            (float) $matched['rarity'],
+            (bool) ($matched['from_games'] ?? true)
         );
 
         return response()->json([
@@ -606,6 +798,28 @@ class GameTriviaController extends Controller
         ]);
     }
 
+    private function checkGeneralGameMatchesPrompt(array $item, object $prompt): bool
+    {
+        $type  = (string) $prompt->filter_type;
+        $value = trim((string) $prompt->filter_value);
+        $needle = strtolower($value);
+
+        return match ($type) {
+            'developer'      => $needle !== '' && str_contains((string) ($item['developers'] ?? ''), $needle),
+            'publisher'      => $needle !== '' && str_contains((string) ($item['publishers'] ?? ''), $needle),
+            'platform'       => $needle !== '' && str_contains((string) ($item['platforms'] ?? ''), $needle),
+            'store'          => $needle !== '' && str_contains((string) ($item['stores'] ?? ''), $needle),
+            'tag'            => $needle !== '' && str_contains((string) ($item['genres'] ?? ''), $needle),
+            'esrb'           => $needle !== '' && strcasecmp((string) ($item['esrb_rating'] ?? ''), $value) === 0,
+            'metacritic_min' => ($item['metacritic_score'] ?? null) !== null && (float) $item['metacritic_score'] >= (float) $value,
+            'playtime_min'   => ($item['playtime'] ?? null) !== null && (float) $item['playtime'] >= (float) $value,
+            'year_exact'     => (int) ($item['release_year'] ?? 0) === (int) $value,
+            'year_after'     => (int) ($item['release_year'] ?? 0) > (int) $value,
+            'year_before'    => (int) ($item['release_year'] ?? 0) > 0 && (int) $item['release_year'] < (int) $value,
+            default          => true,
+        };
+    }
+
     /* =========================================================================
      * LIVE RARITY HELPER
      * ========================================================================= */
@@ -616,7 +830,8 @@ class GameTriviaController extends Controller
         int $itemId,
         string $itemName,
         string $sessionId,
-        float $baseRarity
+        float $baseRarity,
+        bool $setGameId = true
     ): array {
         $baseScore = round($baseRarity, 2);
 
@@ -654,13 +869,13 @@ class GameTriviaController extends Controller
             $finalScore = round(($baseScore * $baseWeight) + ($liveScore * $liveWeight), 2);
         }
 
-        // Simpan log jawaban (game_id hanya diisi untuk domain 'game')
+        // Simpan log jawaban (game_id hanya diisi jika item berasal dari tabel games)
         DB::table('answer_logs')->insert([
             'prompt_id'     => $promptId,
             'domain'        => $domain,
             'item_id'       => $itemId,
             'item_name'     => $itemName,
-            'game_id'       => $domain === 'game' ? $itemId : null,
+            'game_id'       => ($domain === 'game' && $setGameId) ? $itemId : null,
             'session_id'    => $sessionId,
             'awarded_score' => $finalScore,
             'created_at'    => now(),
@@ -678,6 +893,26 @@ class GameTriviaController extends Controller
     /* =========================================================================
      * HELPER
      * ========================================================================= */
+
+    private function normalizeFieldToText(mixed $value): string
+    {
+        if (is_array($value)) {
+            return strtolower(implode(', ', array_map('strval', $value)));
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed !== '' && ($trimmed[0] === '[' || $trimmed[0] === '{')) {
+                $decoded = json_decode($trimmed, true);
+                if (is_array($decoded)) {
+                    return strtolower(implode(', ', array_map('strval', $decoded)));
+                }
+            }
+            return strtolower($trimmed);
+        }
+
+        return strtolower((string) $value);
+    }
 
     private function normalizeTitle(string $value): string
     {

@@ -49,6 +49,10 @@ class AdminReportController extends Controller
         }
 
         $targetName = trim((string) $request->input('target_name', ''));
+        $rarityScore = $request->filled('rarity_score')
+            ? max(1.0, min(100.0, (float) $request->input('rarity_score')))
+            : $report->ai_rarity_score;
+
         $aliasMessage = '';
 
         if ($targetName !== '') {
@@ -68,6 +72,7 @@ class AdminReportController extends Controller
             ->update([
                 'status'          => 'approved',
                 'ai_matched_name' => $targetName !== '' ? $targetName : $report->ai_matched_name,
+                'ai_rarity_score' => $rarityScore,
                 'updated_at'      => now(),
             ]);
 

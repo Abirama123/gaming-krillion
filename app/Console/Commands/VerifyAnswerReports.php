@@ -19,7 +19,7 @@ class VerifyAnswerReports extends Command
     public function handle(): int
     {
         $apiKey = (string) config('services.gemini.api_key');
-        $model  = (string) config('services.gemini.model', 'gemini-3.8-flash');
+        $model  = (string) config('services.gemini.model', 'gemini-3.5-flash-lite');
 
         if ($apiKey === '') {
             $this->error('GEMINI_API_KEY belum diisi di .env / config/services.php');
@@ -62,9 +62,14 @@ class VerifyAnswerReports extends Command
             $verdict     = strtolower(trim((string) ($analysis['verdict'] ?? 'review')));
             $confidence  = max(0.0, min(1.0, (float) ($analysis['confidence'] ?? 0)));
             $matchedName = trim((string) ($analysis['matched_existing_name'] ?? ''));
+            $rarityScore = isset($analysis['estimated_rarity_score']) && is_numeric($analysis['estimated_rarity_score'])
+                ? max(1.0, min(100.0, (float) $analysis['estimated_rarity_score']))
+                : null;
             $reason      = Str::limit(trim((string) ($analysis['reason'] ?? '')), 250, '');
 
-            $this->line("  -> verdict={$verdict}, confidence={$confidence}, match=\"{$matchedName}\", reason=\"{$reason}\"");
+            $this->line(
+                "  -> verdict={$verdict}, confidence={$confidence}, rarity=" . ($rarityScore ?? '-') . ", match=\"{$matchedName}\", reason=\"{$reason}\""
+            );
 
             if ($dryRun) {
                 sleep(1);
@@ -99,6 +104,7 @@ class VerifyAnswerReports extends Command
                     'ai_verdict'      => $verdict,
                     'ai_confidence'   => $confidence,
                     'ai_matched_name' => $matchedName !== '' ? $matchedName : null,
+                    'ai_rarity_score' => $rarityScore,
                     'ai_reason'       => $reason !== '' ? $reason : null,
                     'ai_checked_at'   => now(),
                     'updated_at'      => now(),
@@ -124,6 +130,12 @@ Aturan ketat dataset:
 - Tolak (verdict: "reject") jika jelas salah kategori, di luar aturan generasi/turnamen, atau ngasal/spam.
 - Jika ragu atau entitas mungkin benar tapi kamu tidak 100% yakin, gunakan verdict: "review".
 
+Panduan estimated_rarity_score (skala 1–100, semakin jarang diketahui pemain semakin tinggi):
+- 10–35: sangat populer/mainstream (hampir semua gamer langsung kepikiran, contoh: GTA V, Pikachu, Jett).
+- 40–65: cukup dikenal/populer di kalangannya (contoh: Fatal Frame, Salamence).
+- 70–95: niche/obscure/jarang disebut.
+- Isi null jika verdict adalah "reject".
+
 Data laporan:
 - Soal: {$report->question_text}
 - Filter type: {$report->filter_type}
@@ -135,6 +147,7 @@ Format JSON wajib:
   "verdict": "approve",
   "confidence": 0.95,
   "matched_existing_name": "Nama Resmi Entitas di Dataset atau string kosong",
+  "estimated_rarity_score": 60,
   "reason": "Alasan singkat bahasa Indonesia maksimal 1 kalimat"
 }
 TEXT;

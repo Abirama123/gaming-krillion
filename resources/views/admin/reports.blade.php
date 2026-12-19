@@ -121,6 +121,11 @@
                                             <span class="text-xs text-slate-400 font-mono">
                                                 conf: {{ number_format((float) $report->ai_confidence, 2) }}
                                             </span>
+                                            @if (!is_null($report->ai_rarity_score))
+                                                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 font-mono">
+                                                    rarity: {{ number_format((float) $report->ai_rarity_score, 0) }}
+                                                </span>
+                                            @endif
                                         </div>
                                         @if ($report->ai_matched_name)
                                             <div class="text-xs text-indigo-300 mt-1.5">
@@ -158,6 +163,14 @@
                                                    name="target_name"
                                                    value="{{ $report->ai_matched_name }}"
                                                    placeholder="Nama resmi utk alias (opsional)"
+                                                   class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                                            <input type="number"
+                                                   step="0.01"
+                                                   min="1"
+                                                   max="100"
+                                                   name="rarity_score"
+                                                   value="{{ $report->ai_rarity_score }}"
+                                                   placeholder="Rarity AI (1–100)"
                                                    class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500">
                                             <div class="flex gap-2">
                                                 <button type="submit"
