@@ -129,18 +129,22 @@ class AiPlaytestTrivia extends Command
                             $this->line("      Catatan AI: {$note}");
                         }
 
-                        if ($autoReport) {
+                                            if ($autoReport) {
+                            $normalizedAnswer = preg_replace('/[^a-z0-9]+/', '', Str::ascii(strtolower($answer))) ?? '';
+
                             DB::table('answer_reports')->insert([
-                                'prompt_id'        => $prompt->id,
-                                'question_text'    => $prompt->question_text,
-                                'filter_type'      => $prompt->filter_type,
-                                'submitted_answer' => $answer,
-                                'status'           => 'pending',
-                                'created_at'       => now(),
-                                'updated_at'       => now(),
+                                'prompt_id'         => $prompt->id,
+                                'question_text'     => $prompt->question_text,
+                                'filter_type'       => $prompt->filter_type,
+                                'submitted_answer'  => $answer,
+                                'normalized_answer' => $normalizedAnswer,
+                                'status'            => 'pending',
+                                'created_at'        => now(),
+                                'updated_at'        => now(),
                             ]);
                             $stats['reported']++;
                         }
+
                     } else {
                         $this->line("  <fg=gray>✗ DITOLAK (sesuai)</> [{$persona}] \"{$answer}\" — {$message}");
                     }

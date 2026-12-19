@@ -225,8 +225,12 @@
         let currentPrompt = null;
         let totalScore = 0;
         let timeLeft = QUESTION_TIME_SECONDS;
+        let endTime = 0;
         let timerInterval = null;
         let isSubmitting = false;
+        let questionResolved = false;
+        let activeQuestionToken = 0;
+        let activeSubmitController = null;
         let compensationUsedForQuestion = false;
         let roundResults = [];
         let pendingSuggestion = '';
@@ -392,7 +396,7 @@
             }
         }
 
-        // Timer
+        // Timer berbasis timestamp (tidak berhenti saat submit)
         function updateTimerUI() {
             const clamped = Math.max(0, timeLeft);
             const pct = Math.min(100, (clamped / QUESTION_TIME_SECONDS) * 100);
@@ -420,19 +424,24 @@
 
         function startTimer() {
             stopTimer();
+            endTime = Date.now() + QUESTION_TIME_SECONDS * 1000;
             timeLeft = QUESTION_TIME_SECONDS;
             updateTimerUI();
 
             timerInterval = setInterval(() => {
-                if (isSubmitting) return;
-                timeLeft -= 1;
+                if (questionResolved) {
+                    stopTimer();
+                    return;
+                }
+
+                timeLeft = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
                 updateTimerUI();
 
                 if (timeLeft <= 0) {
                     stopTimer();
                     handleTimeout();
                 }
-            }, 1000);
+            }, 250);
         }
 
         // Alur Permainan
@@ -453,11 +462,18 @@
         }
 
         function showCurrentQuestion() {
+            activeQuestionToken += 1;
+            questionResolved = false;
             currentPrompt = prompts[currentIndex];
             compensationUsedForQuestion = false;
             isSubmitting = false;
             lastRejectedAnswer = '';
             lastAttemptAnswer = '';
+
+            if (activeSubmitController) {
+                activeSubmitController.abort();
+                activeSubmitController = null;
+            }
 
             questionCounter.textContent = `Soal ${currentIndex + 1} / ${prompts.length}`;
             questionText.textContent = currentPrompt.question_text;
@@ -480,6 +496,14 @@
         }
 
         async function handleTimeout() {
+            if (questionResolved) return;
+            questionResolved = true;
+
+            if (activeSubmitController) {
+                activeSubmitController.abort();
+                activeSubmitController = null;
+            }
+
             const currentInputVal = answerInput.value.trim();
             if (currentInputVal) {
                 lastAttemptAnswer = currentInputVal;
@@ -520,8 +544,9 @@
 
         async function submitAnswer(rawText, confirmed = false) {
             const cleaned = (rawText || '').trim();
-            if (!cleaned || isSubmitting) return;
+            if (!cleaned || isSubmitting || questionResolved) return;
 
+            const requestToken = activeQuestionToken;
             lastAttemptAnswer = cleaned;
             isSubmitting = true;
             submitBtn.disabled = true;
@@ -532,19 +557,23 @@
             feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-slate-400';
 
             const applySlowCompensation = () => {
-                if (compensationUsedForQuestion || !isSubmitting) return;
+                if (compensationUsedForQuestion || !isSubmitting || questionResolved || requestToken !== activeQuestionToken) return;
                 compensationUsedForQuestion = true;
-                timeLeft += SLOW_COMPENSATION_SECONDS;
+                endTime += SLOW_COMPENSATION_SECONDS * 1000;
+                timeLeft = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
                 updateTimerUI();
                 feedbackEl.textContent = `Database agak lambat (>3 detik). Kamu dapat bonus waktu +${SLOW_COMPENSATION_SECONDS} detik!`;
                 feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-emerald-400';
             };
 
             const slowTimerId = setTimeout(applySlowCompensation, SLOW_RESPONSE_THRESHOLD_MS);
+            const controller = new AbortController();
+            activeSubmitController = controller;
 
             try {
                 const res = await fetch('/api/submit-answer', {
                     method: 'POST',
+                    signal: controller.signal,
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
@@ -560,17 +589,19 @@
 
                 const data = await res.json();
 
+                // Abaikan respons jika soal sudah timeout atau sudah pindah soal
+                if (questionResolved || requestToken !== activeQuestionToken) return;
+
                 if (data.needs_confirmation && data.suggestion) {
                     pendingSuggestion = data.suggestion;
                     confirmText.textContent = data.message || `Maksud kamu: ${data.suggestion}?`;
                     confirmBox.classList.remove('hidden');
                     feedbackEl.textContent = '';
-                    isSubmitting = false;
-                    submitBtn.disabled = false;
                     return;
                 }
 
                 if (data.valid) {
+                    questionResolved = true;
                     stopTimer();
                     const gained = Math.round((Number(data.score) || 0) * 100) / 100;
                     totalScore = Math.round((totalScore + gained) * 100) / 100;
@@ -597,13 +628,23 @@
                     answerInput.select();
                 }
             } catch (err) {
+                if (err.name === 'AbortError' || questionResolved || requestToken !== activeQuestionToken) {
+                    return;
+                }
                 feedbackEl.textContent = 'Terjadi kesalahan saat memeriksa jawaban.';
                 feedbackEl.className = 'text-xs sm:text-sm min-h-[20px] text-rose-400';
                 console.error(err);
             } finally {
                 clearTimeout(slowTimerId);
-                isSubmitting = false;
-                submitBtn.disabled = false;
+                if (activeSubmitController === controller) {
+                    activeSubmitController = null;
+                }
+                if (requestToken === activeQuestionToken) {
+                    isSubmitting = false;
+                    if (!questionResolved) {
+                        submitBtn.disabled = false;
+                    }
+                }
             }
         }
 
@@ -663,15 +704,27 @@
             roundResults.forEach((item, idx) => {
                 const li = document.createElement('li');
                 li.className = 'p-3 rounded-xl bg-[#071620] border border-cyan-900/50 flex items-center justify-between gap-3';
-                li.innerHTML = `
-                    <div class="min-w-0">
-                        <p class="text-[11px] text-slate-400 truncate">Soal ${idx + 1}: ${item.question}</p>
-                        <p class="text-sm font-semibold ${item.score > 0 ? 'text-white' : 'text-rose-400'} truncate">${item.answer}</p>
-                    </div>
-                    <span class="font-pixel text-xs ${item.score > 0 ? 'text-amber-400' : 'text-slate-500'} shrink-0">
-                        +${Number(item.score).toFixed(1)}
-                    </span>
-                `;
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'min-w-0';
+
+                const questionEl = document.createElement('p');
+                questionEl.className = 'text-[11px] text-slate-400 truncate';
+                questionEl.textContent = `Soal ${idx + 1}: ${item.question}`;
+
+                const answerEl = document.createElement('p');
+                answerEl.className = `text-sm font-semibold ${item.score > 0 ? 'text-white' : 'text-rose-400'} truncate`;
+                answerEl.textContent = item.answer;
+
+                textWrap.appendChild(questionEl);
+                textWrap.appendChild(answerEl);
+
+                const scoreEl = document.createElement('span');
+                scoreEl.className = `font-pixel text-xs ${item.score > 0 ? 'text-amber-400' : 'text-slate-500'} shrink-0`;
+                scoreEl.textContent = `+${Number(item.score).toFixed(1)}`;
+
+                li.appendChild(textWrap);
+                li.appendChild(scoreEl);
                 summaryList.appendChild(li);
             });
 
