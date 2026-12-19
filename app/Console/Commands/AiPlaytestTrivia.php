@@ -14,8 +14,9 @@ class AiPlaytestTrivia extends Command
     protected $signature = 'trivia:ai-playtest
                             {--rounds=5 : Jumlah soal acak yang akan diuji}
                             {--prompt-id= : Uji 1 soal spesifik berdasarkan ID}
+                            {--category= : Filter kategori (pokemon, valorant, general)}
                             {--keep-logs : Jangan hapus dummy answer_logs setelah selesai}
-                            {--auto-report : Kirim otomatis jawaban valid yang ditolak ke tabel answer_reports}';
+                            {--auto-report : Kirim otomatis jawaban ragu/mismatch ke tabel answer_reports}';
 
     protected $description = 'Simulasi playtest otomatis menggunakan Gemini AI dengan berbagai persona pemain';
 
@@ -31,6 +32,7 @@ class AiPlaytestTrivia extends Command
 
         $rounds     = max(1, (int) $this->option('rounds'));
         $promptId   = $this->option('prompt-id');
+        $category   = strtolower(trim((string) ($this->option('category') ?? '')));
         $keepLogs   = (bool) $this->option('keep-logs');
         $autoReport = (bool) $this->option('auto-report');
 
@@ -39,6 +41,15 @@ class AiPlaytestTrivia extends Command
         if ($promptId !== null && is_numeric($promptId)) {
             $prompts = $query->where('id', (int) $promptId)->get();
         } else {
+            if ($category === 'pokemon') {
+                $query->where('filter_type', 'like', 'pokemon_%');
+            } elseif ($category === 'valorant') {
+                $query->where('filter_type', 'like', 'valorant_%');
+            } elseif ($category === 'general' || $category === 'games') {
+                $query->where('filter_type', 'not like', 'pokemon_%')
+                    ->where('filter_type', 'not like', 'valorant_%');
+            }
+
             $prompts = $query->inRandomOrder()->limit($rounds)->get();
         }
 
@@ -57,9 +68,11 @@ class AiPlaytestTrivia extends Command
             'rejected'  => 0,
             'mismatch'  => 0,
             'reported'  => 0,
+            'dup_skip'  => 0,
         ];
 
-        $this->info("Memulai AI Playtest ({$prompts->count()} soal) — run ID: {$runPrefix}");
+        $catLabel = $category !== '' ? " [kategori: {$category}]" : '';
+        $this->info("Memulai AI Playtest ({$prompts->count()} soal){$catLabel} — run ID: {$runPrefix}");
         $this->newLine();
 
         foreach ($prompts as $index => $prompt) {
@@ -67,7 +80,16 @@ class AiPlaytestTrivia extends Command
             $this->line("<fg=cyan>[Soal {$no}/{$prompts->count()}] #{$prompt->id} ({$prompt->filter_type}: {$prompt->filter_value})</>");
             $this->line("  {$prompt->question_text}");
 
-            $attempts = $this->generatePlayerAnswers($apiKey, $model, $prompt);
+            // Ambil daftar jawaban yang sudah pernah dilaporkan di DB untuk soal ini agar AI tidak mengulang
+            $excludedAnswers = DB::table('answer_reports')
+                ->where('prompt_id', $prompt->id)
+                ->pluck('submitted_answer')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $attempts = $this->generatePlayerAnswers($apiKey, $model, $prompt, $excludedAnswers);
             if (empty($attempts)) {
                 $this->warn('  ! Gagal mendapat variasi jawaban dari Gemini.');
                 $this->newLine();
@@ -112,39 +134,31 @@ class AiPlaytestTrivia extends Command
                 if ($isValid) {
                     $stats['accepted']++;
                     $tag = $expected ? '<fg=green>✓ OK</>' : '<fg=yellow>⚠ LOLOS (cek lagi!)</>';
+                    $this->line("  {$tag} [{$persona}] \"{$answer}\" -> {$matched} (score: {$score})");
+
                     if (!$expected) {
                         $stats['mismatch']++;
+                        if ($note !== '') {
+                            $this->line("      Catatan AI: {$note}");
+                        }
+                        if ($autoReport) {
+                            $this->recordReport($prompt, $answer, $stats);
+                        }
                     }
-                    $this->line("  {$tag} [{$persona}] \"{$answer}\" -> {$matched} (score: {$score})");
                 } elseif ($needsConf) {
                     $stats['confirm']++;
                     $this->line("  <fg=blue>? KONFIRMASI</> [{$persona}] \"{$answer}\" -> Maksud kamu: {$suggestion}?");
                 } else {
                     $stats['rejected']++;
-                    $isMismatch = $expected;
-                    if ($isMismatch) {
+                    if ($expected) {
                         $stats['mismatch']++;
                         $this->line("  <fg=red>✗ DITOLAK (seharusnya benar?)</> [{$persona}] \"{$answer}\" — {$message}");
                         if ($note !== '') {
                             $this->line("      Catatan AI: {$note}");
                         }
-
-                                            if ($autoReport) {
-                            $normalizedAnswer = preg_replace('/[^a-z0-9]+/', '', Str::ascii(strtolower($answer))) ?? '';
-
-                            DB::table('answer_reports')->insert([
-                                'prompt_id'         => $prompt->id,
-                                'question_text'     => $prompt->question_text,
-                                'filter_type'       => $prompt->filter_type,
-                                'submitted_answer'  => $answer,
-                                'normalized_answer' => $normalizedAnswer,
-                                'status'            => 'pending',
-                                'created_at'        => now(),
-                                'updated_at'        => now(),
-                            ]);
-                            $stats['reported']++;
+                        if ($autoReport) {
+                            $this->recordReport($prompt, $answer, $stats);
                         }
-
                     } else {
                         $this->line("  <fg=gray>✗ DITOLAK (sesuai)</> [{$persona}] \"{$answer}\" — {$message}");
                     }
@@ -173,13 +187,77 @@ class AiPlaytestTrivia extends Command
         $this->line("Mismatch (cek!) : {$stats['mismatch']}");
         if ($autoReport) {
             $this->line("Masuk reports   : {$stats['reported']}");
+            $this->line("Duplikat diskip : {$stats['dup_skip']}");
         }
 
         return self::SUCCESS;
     }
 
-    private function generatePlayerAnswers(string $apiKey, string $model, object $prompt): array
+    private function recordReport(object $prompt, string $answer, array &$stats): void
     {
+        $normalizedAnswer = preg_replace('/[^a-z0-9]+/', '', Str::ascii(strtolower($answer))) ?? '';
+
+        $alreadyReported = DB::table('answer_reports')
+            ->where('prompt_id', $prompt->id)
+            ->where('normalized_answer', $normalizedAnswer)
+            ->exists();
+
+        if ($alreadyReported) {
+            $stats['dup_skip']++;
+            $this->line("      <fg=gray>(Lewati report: sudah ada di answer_reports)</>");
+            return;
+        }
+
+        DB::table('answer_reports')->insert([
+            'prompt_id'         => $prompt->id,
+            'question_text'     => $prompt->question_text,
+            'filter_type'       => $prompt->filter_type,
+            'submitted_answer'  => $answer,
+            'normalized_answer' => $normalizedAnswer,
+            'status'            => 'pending',
+            'created_at'        => now(),
+            'updated_at'        => now(),
+        ]);
+
+        $stats['reported']++;
+        $this->line("      <fg=magenta>→ Auto-reported ke answer_reports (pending)</>");
+    }
+
+    private function generatePlayerAnswers(string $apiKey, string $model, object $prompt, array $excludedAnswers = []): array
+    {
+        $excludeBlock = '';
+        if (!empty($excludedAnswers)) {
+            $limited = array_slice($excludedAnswers, -25);
+            $excludeList = implode(', ', $limited);
+            $excludeBlock = "\nDAFTAR TERLARANG (sudah pernah diuji/dilaporkan, WAJIB hindari & pilih judul lain):\n- {$excludeList}\n";
+        }
+
+        $filterType = (string) $prompt->filter_type;
+
+        if (str_starts_with($filterType, 'pokemon_')) {
+            $focusHints = [
+                'Prioritaskan Pokémon Gen 1–3 yang ikonik maupun evolusi tengahnya.',
+                'Prioritaskan Pokémon Gen 4–6 yang jarang disebut pemain kasual.',
+                'Prioritaskan Pokémon dengan ability atau egg group unik.',
+                'Prioritaskan Pokémon dual-type atau warna yang sering membuat orang ragu.',
+            ];
+        } elseif (str_starts_with($filterType, 'valorant_')) {
+            $focusHints = [
+                'Prioritaskan tim atau agent dari musim VCT 2021–2023.',
+                'Prioritaskan tim atau agent dari musim VCT 2024–2026.',
+                'Prioritaskan tim regional EMEA, Americas, Pacific, atau CN yang jarang disebut.',
+            ];
+        } else {
+            $focusHints = [
+                'Prioritaskan game indie atau RPG/action era 2000–2015.',
+                'Prioritaskan game rilisan 2016–2024 dari genre strategy, racing, atau platformer.',
+                'Prioritaskan game klasik legendaris (1990–2008) atau handheld/console.',
+                'Prioritaskan game modern (2018–2026) yang sering disingkat pemain.',
+                'Prioritaskan game dari developer Jepang atau Eropa yang tidak terlalu mainstream.',
+            ];
+        }
+        $randomFocus = $focusHints[array_rand($focusHints)];
+
         $instruction = <<<TEXT
 Kamu adalah simulasi 4 pemain game trivia "Gaming Krillion".
 Buatkan tepat 4 percobaan jawaban untuk soal di bawah ini, dan balas HANYA dalam format JSON valid (tanpa markdown).
@@ -188,7 +266,8 @@ Detail soal:
 - Soal: {$prompt->question_text}
 - filter_type: {$prompt->filter_type}
 - filter_value: {$prompt->filter_value}
-
+- Fokus variasi putaran ini: {$randomFocus}
+{$excludeBlock}
 Aturan dataset:
 - Jika filter_type diawali "pokemon_": hanya berlaku Pokémon Generasi 1 sampai 6.
 - Jika filter_type diawali "valorant_": hanya berlaku data turnamen VCT 2021–2026.
@@ -232,7 +311,7 @@ TEXT;
                     ],
                     'generationConfig' => [
                         'responseMimeType' => 'application/json',
-                        'temperature'      => 0.7,
+                        'temperature'      => 0.9,
                     ],
                 ]);
         } catch (\Throwable $e) {

@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class AdminReportController extends Controller
@@ -48,35 +49,49 @@ class AdminReportController extends Controller
             return back()->with('error', "Laporan #{$id} tidak ditemukan.");
         }
 
+        $prompt = DB::table('prompts')->where('id', $report->prompt_id)->first();
+
         $targetName = trim((string) $request->input('target_name', ''));
         $rarityScore = $request->filled('rarity_score')
             ? max(1.0, min(100.0, (float) $request->input('rarity_score')))
-            : $report->ai_rarity_score;
+            : ($report->ai_rarity_score !== null ? (float) $report->ai_rarity_score : null);
 
-        $aliasMessage = '';
+        $effectiveName = $targetName !== ''
+            ? $targetName
+            : trim((string) ($report->ai_matched_name ?: $report->submitted_answer));
 
-        if ($targetName !== '') {
-            $added = $this->attachAliasToTriviaItem(
-                $targetName,
+        $filterType  = (string) ($prompt->filter_type ?? $report->filter_type ?? '');
+        $filterValue = (string) ($prompt->filter_value ?? '');
+
+        $actionMessage = '';
+
+        if ($effectiveName !== '') {
+            $result = $this->upsertTriviaItemOrAlias(
+                $effectiveName,
                 (string) $report->submitted_answer,
-                (string) $report->filter_type
+                $filterType,
+                $filterValue,
+                $rarityScore
             );
 
-            $aliasMessage = $added
-                ? " & ditambahkan sebagai alias untuk \"{$targetName}\"."
-                : " (tapi \"{$targetName}\" belum ada di trivia_items — hanya status yang diubah).";
+            $actionMessage = match ($result) {
+                'alias_added'    => " & ditambahkan sebagai alias untuk \"{$effectiveName}\".",
+                'item_created'   => " & item baru \"{$effectiveName}\" otomatis ditambahkan ke trivia_items.",
+                'missing_domain' => " (tapi \"{$effectiveName}\" belum ada di trivia_items domain Pokémon/Valorant — hanya status yang diubah).",
+                default          => '',
+            };
         }
 
         DB::table('answer_reports')
             ->where('id', $id)
             ->update([
                 'status'          => 'approved',
-                'ai_matched_name' => $targetName !== '' ? $targetName : $report->ai_matched_name,
+                'ai_matched_name' => $effectiveName !== '' ? $effectiveName : $report->ai_matched_name,
                 'ai_rarity_score' => $rarityScore,
                 'updated_at'      => now(),
             ]);
 
-        return back()->with('success', "Laporan #{$id} (\"{$report->submitted_answer}\") disetujui{$aliasMessage}");
+        return back()->with('success', "Laporan #{$id} (\"{$report->submitted_answer}\") disetujui{$actionMessage}");
     }
 
     public function reject(int $id)
@@ -104,8 +119,13 @@ class AdminReportController extends Controller
         return back()->with('ai_output', $output !== '' ? $output : 'Tidak ada laporan baru untuk dicek.');
     }
 
-    private function attachAliasToTriviaItem(string $matchedName, string $newAlias, string $filterType): bool
-    {
+    private function upsertTriviaItemOrAlias(
+        string $matchedName,
+        string $newAlias,
+        string $filterType,
+        string $filterValue,
+        ?float $rarityScore
+    ): string {
         $normTarget = preg_replace('/[^a-z0-9]+/', '', Str::ascii(strtolower($matchedName))) ?? '';
 
         $domainFilter = match (true) {
@@ -126,26 +146,172 @@ class AdminReportController extends Controller
             return $normName === $normTarget;
         });
 
-        if (!$item) {
-            return false;
+        // 1. Jika sudah ada di trivia_items, cukup tambahkan alias
+        if ($item) {
+            $aliases = json_decode((string) ($item->aliases ?? '[]'), true) ?: [];
+            if ($newAlias !== '' && !in_array($newAlias, $aliases, true)) {
+                $aliases[] = $newAlias;
+            }
+
+            DB::table('trivia_items')
+                ->where('id', $item->id)
+                ->update([
+                    'aliases'    => json_encode(array_values(array_unique($aliases))),
+                    'updated_at' => now(),
+                ]);
+
+            $this->clearTriviaCaches();
+            return 'alias_added';
         }
 
-        $aliases = json_decode((string) ($item->aliases ?? '[]'), true) ?: [];
-        if (!in_array($newAlias, $aliases, true)) {
+        // 2. Untuk Pokémon/Valorant, jangan buat item kosong karena butuh atribut lengkap
+        if ($domainFilter !== null) {
+            return 'missing_domain';
+        }
+
+        // 3. Untuk Game Umum: coba salin atribut dari tabel games jika ada
+        $attributes = [
+            'release_year'     => null,
+            'developers'       => '',
+            'publishers'       => '',
+            'genres'           => '',
+            'platforms'        => '',
+            'stores'           => '',
+            'esrb_rating'      => '',
+            'playtime'         => null,
+            'metacritic_score' => null,
+            'total_reviews'    => 0,
+        ];
+
+        $finalRarity = $rarityScore ?? 50.0;
+
+        if (Schema::hasTable('games')) {
+            $gameRow = DB::table('games')->get([
+                'title',
+                'release_year',
+                'developers',
+                'publishers',
+                'genres',
+                'platforms',
+                'stores',
+                'esrb_rating',
+                'playtime',
+                'metacritic_score',
+                'total_reviews',
+                'base_rarity_score',
+            ])->first(function ($row) use ($normTarget) {
+                $normTitle = preg_replace('/[^a-z0-9]+/', '', Str::ascii(strtolower((string) $row->title))) ?? '';
+                return $normTitle === $normTarget;
+            });
+
+            if ($gameRow) {
+                $attributes = [
+                    'release_year'     => $gameRow->release_year !== null ? (int) $gameRow->release_year : null,
+                    'developers'       => (string) ($gameRow->developers ?? ''),
+                    'publishers'       => (string) ($gameRow->publishers ?? ''),
+                    'genres'           => (string) ($gameRow->genres ?? ''),
+                    'platforms'        => (string) ($gameRow->platforms ?? ''),
+                    'stores'           => (string) ($gameRow->stores ?? ''),
+                    'esrb_rating'      => (string) ($gameRow->esrb_rating ?? ''),
+                    'playtime'         => $gameRow->playtime !== null ? (float) $gameRow->playtime : null,
+                    'metacritic_score' => $gameRow->metacritic_score !== null ? (float) $gameRow->metacritic_score : null,
+                    'total_reviews'    => (int) ($gameRow->total_reviews ?? 0),
+                ];
+                if ($rarityScore === null && $gameRow->base_rarity_score !== null) {
+                    $finalRarity = (float) $gameRow->base_rarity_score;
+                }
+            }
+        }
+
+        // 4. Pastikan atribut memenuhi syarat filter soal yang dilaporkan
+        $trimmedValue = trim($filterValue);
+        if ($trimmedValue !== '') {
+            switch ($filterType) {
+                case 'developer':
+                    $attributes['developers'] = $this->appendCsvValue((string) $attributes['developers'], $trimmedValue);
+                    break;
+                case 'publisher':
+                    $attributes['publishers'] = $this->appendCsvValue((string) $attributes['publishers'], $trimmedValue);
+                    break;
+                case 'platform':
+                    $attributes['platforms'] = $this->appendCsvValue((string) $attributes['platforms'], $trimmedValue);
+                    break;
+                case 'store':
+                    $attributes['stores'] = $this->appendCsvValue((string) $attributes['stores'], $trimmedValue);
+                    break;
+                case 'tag':
+                    $attributes['genres'] = $this->appendCsvValue((string) $attributes['genres'], $trimmedValue);
+                    break;
+                case 'esrb':
+                    $attributes['esrb_rating'] = $trimmedValue;
+                    break;
+                case 'metacritic_min':
+                    if ($attributes['metacritic_score'] === null || (float) $attributes['metacritic_score'] < (float) $trimmedValue) {
+                        $attributes['metacritic_score'] = (float) $trimmedValue;
+                    }
+                    break;
+                case 'playtime_min':
+                    if ($attributes['playtime'] === null || (float) $attributes['playtime'] < (float) $trimmedValue) {
+                        $attributes['playtime'] = (float) $trimmedValue;
+                    }
+                    break;
+                case 'year_exact':
+                    $attributes['release_year'] = (int) $trimmedValue;
+                    break;
+                case 'year_after':
+                    if ($attributes['release_year'] === null || (int) $attributes['release_year'] <= (int) $trimmedValue) {
+                        $attributes['release_year'] = (int) $trimmedValue + 1;
+                    }
+                    break;
+                case 'year_before':
+                    if ($attributes['release_year'] === null || (int) $attributes['release_year'] >= (int) $trimmedValue) {
+                        $attributes['release_year'] = max(1970, (int) $trimmedValue - 1);
+                    }
+                    break;
+            }
+        }
+
+        $aliases = [];
+        if ($newAlias !== '' && strcasecmp($newAlias, $matchedName) !== 0) {
             $aliases[] = $newAlias;
         }
 
-        DB::table('trivia_items')
-            ->where('id', $item->id)
-            ->update([
-                'aliases'    => json_encode(array_values(array_unique($aliases))),
-                'updated_at' => now(),
-            ]);
+        // Pastikan slug unik
+        $baseSlug = Str::slug($matchedName) ?: 'game-item';
+        $slug = $baseSlug;
+        $counter = 2;
+        while (DB::table('trivia_items')->where('slug', $slug)->exists()) {
+            $slug = "{$baseSlug}-{$counter}";
+            $counter++;
+        }
 
-        Cache::forget('gk_pokemon_index_v2');
-        Cache::forget('gk_valorant_index_v1');
-        Cache::forget('gk_general_games_index_v1');
+        DB::table('trivia_items')->insert([
+            'domain'            => 'game',
+            'name'              => $matchedName,
+            'slug'              => $slug,
+            'aliases'           => json_encode(array_values(array_unique($aliases))),
+            'attributes'        => json_encode($attributes),
+            'base_rarity_score' => round($finalRarity, 2),
+            'created_at'        => now(),
+            'updated_at'        => now(),
+        ]);
 
-        return true;
+        $this->clearTriviaCaches();
+        return 'item_created';
+    }
+
+    private function appendCsvValue(string $existing, string $value): string
+    {
+        if (str_contains(strtolower($existing), strtolower($value))) {
+            return $existing;
+        }
+        return trim($existing) !== '' ? "{$existing}, {$value}" : $value;
+    }
+
+    private function clearTriviaCaches(): void
+    {
+        Cache::forget('gk_pokemon_index_v3');
+        Cache::forget('gk_valorant_index_v2');
+        Cache::forget('gk_general_games_index_v3');
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,9 @@ class GameTriviaController extends Controller
 {
     /**
      * Ambil daftar soal aktif untuk satu sesi permainan (maksimal 7 soal).
+     * - Mendukung filter kategori via query `?categories=general,pokemon,valorant`
+     * - Tidak ada soal duplikat dalam 1 sesi.
+     * - Menjaga variasi domain secara dinamis sesuai kategori yang dipilih.
      */
     public function dailyPrompts(Request $request)
     {
@@ -22,9 +26,46 @@ class GameTriviaController extends Controller
         $excludeRaw = (string) $request->query('exclude', '');
         $excludeIds = array_values(array_filter(array_map('intval', explode(',', $excludeRaw))));
 
+        // Parsing kategori yang dipilih user (default: semua kategori aktif)
+        $allowedCategories = ['general', 'pokemon', 'valorant'];
+        $categoriesRaw = strtolower(trim((string) $request->query('categories', '')));
+
+        if ($categoriesRaw !== '') {
+            $parsed = array_map(function ($c) {
+                $c = trim($c);
+                return $c === 'games' ? 'general' : $c;
+            }, explode(',', $categoriesRaw));
+
+            $selectedCategories = array_values(array_intersect(array_unique($parsed), $allowedCategories));
+        } else {
+            $selectedCategories = $allowedCategories;
+        }
+
+        if (empty($selectedCategories)) {
+            $selectedCategories = $allowedCategories;
+        }
+
         $query = DB::table('prompts')
             ->where('is_active', true)
             ->orderBy('prompt_order');
+
+        // Filter query berdasarkan kategori terpilih
+        if (count($selectedCategories) < count($allowedCategories)) {
+            $query->where(function ($q) use ($selectedCategories) {
+                if (in_array('pokemon', $selectedCategories, true)) {
+                    $q->orWhere('filter_type', 'like', 'pokemon_%');
+                }
+                if (in_array('valorant', $selectedCategories, true)) {
+                    $q->orWhere('filter_type', 'like', 'valorant_%');
+                }
+                if (in_array('general', $selectedCategories, true)) {
+                    $q->orWhere(function ($sub) {
+                        $sub->where('filter_type', 'not like', 'pokemon_%')
+                            ->where('filter_type', 'not like', 'valorant_%');
+                    });
+                }
+            });
+        }
 
         if (!empty($excludeIds)) {
             $filtered = (clone $query)->whereNotIn('id', $excludeIds)->get();
@@ -33,57 +74,143 @@ class GameTriviaController extends Controller
             $activePrompts = $query->get();
         }
 
-        $maxPerType = [
+        // Pastikan tidak ada duplikat ID dari awal
+        $shuffled = $activePrompts->unique('id')->shuffle();
+
+        // Sesuaikan batas soal per domain berdasarkan jumlah kategori yang dipilih
+        $catCount = count($selectedCategories);
+        if ($catCount === 1) {
+            $maxPerDomain = [
+                'valorant' => $limit,
+                'pokemon'  => $limit,
+                'general'  => $limit,
+            ];
+            $maxPerTypeDefault = 3;
+        } elseif ($catCount === 2) {
+            $maxPerDomain = [
+                'valorant' => (int) ceil($limit / 2),
+                'pokemon'  => (int) ceil($limit / 2),
+                'general'  => $limit - 2,
+            ];
+            $maxPerTypeDefault = 2;
+        } else {
+            $maxPerDomain = [
+                'valorant' => 2,
+                'pokemon'  => 2,
+                'general'  => 5,
+            ];
+            $maxPerTypeDefault = 2;
+        }
+
+        $maxPerType = $catCount === 3 ? [
             // Valorant / VCT
-            'valorant_agent_role' => 1,
-            'valorant_agent_map'  => 1,
-            'valorant_map_year'   => 1,
-            'valorant_team_event' => 1,
-            'valorant_team_year'  => 1,
+            'valorant_agent_role'    => 1,
+            'valorant_agent_map'     => 1,
+            'valorant_map_year'      => 1,
+            'valorant_team_event'    => 1,
+            'valorant_team_year'     => 1,
             // Pokémon
-            'pokemon_type'        => 1,
-            'pokemon_dual_type'   => 1,
-            'pokemon_gen'         => 1,
-            'pokemon_legendary'   => 1,
-            'pokemon_mega'        => 1,
-        ];
+            'pokemon_type'           => 1,
+            'pokemon_dual_type'      => 1,
+            'pokemon_gen'            => 1,
+            'pokemon_legendary'      => 1,
+            'pokemon_mega'           => 1,
+            'pokemon_mono_type'      => 1,
+            'pokemon_dual_any'       => 1,
+            'pokemon_stat_min'       => 1,
+            'pokemon_stat_max'       => 1,
+            'pokemon_non_legend_bst' => 1,
+            'pokemon_stat_compare'   => 1,
+            'pokemon_color'          => 1,
+            'pokemon_egg_group'      => 1,
+            'pokemon_ability'        => 1,
+            'pokemon_hidden_ability' => 1,
+            'pokemon_baby'           => 1,
+            'pokemon_mythical'       => 1,
+        ] : [];
 
-        $shuffled = $activePrompts->shuffle();
-        $selected = [];
-        $typeCount = [];
+        $selected    = [];
+        $selectedIds = [];
+        $typeCount   = [];
+        $domainCount = [];
 
+        $getDomain = static function (string $type): string {
+            if (str_starts_with($type, 'valorant_')) {
+                return 'valorant';
+            }
+            if (str_starts_with($type, 'pokemon_')) {
+                return 'pokemon';
+            }
+            return 'general';
+        };
+
+        // Pass 1: Patuhi batas per tipe & batas maksimal per domain
         foreach ($shuffled as $prompt) {
             if (count($selected) >= $limit) {
                 break;
             }
-
-            $type = (string) $prompt->filter_type;
-            $cap  = $maxPerType[$type] ?? 2;
-            $curr = $typeCount[$type] ?? 0;
-
-            if ($curr >= $cap) {
+            if (in_array($prompt->id, $selectedIds, true)) {
                 continue;
             }
 
-            $selected[] = $prompt;
-            $typeCount[$type] = $curr + 1;
+            $type   = (string) $prompt->filter_type;
+            $domain = $getDomain($type);
+
+            $typeCap   = $maxPerType[$type] ?? $maxPerTypeDefault;
+            $domainCap = $maxPerDomain[$domain] ?? $maxPerTypeDefault;
+
+            if (($typeCount[$type] ?? 0) >= $typeCap) {
+                continue;
+            }
+            if (($domainCount[$domain] ?? 0) >= $domainCap) {
+                continue;
+            }
+
+            $selected[]           = $prompt;
+            $selectedIds[]        = $prompt->id;
+            $typeCount[$type]     = ($typeCount[$type] ?? 0) + 1;
+            $domainCount[$domain] = ($domainCount[$domain] ?? 0) + 1;
         }
 
+        // Pass 2: Jika masih kurang, longgarkan batas tipe tapi tetap patuhi batas domain & anti-duplikat
         if (count($selected) < $limit) {
-            $selectedIds = array_column($selected, 'id');
+            foreach ($shuffled as $prompt) {
+                if (count($selected) >= $limit) {
+                    break;
+                }
+                if (in_array($prompt->id, $selectedIds, true)) {
+                    continue;
+                }
+
+                $domain    = $getDomain((string) $prompt->filter_type);
+                $domainCap = $maxPerDomain[$domain] ?? $limit;
+
+                if (($domainCount[$domain] ?? 0) >= $domainCap) {
+                    continue;
+                }
+
+                $selected[]           = $prompt;
+                $selectedIds[]        = $prompt->id;
+                $domainCount[$domain] = ($domainCount[$domain] ?? 0) + 1;
+            }
+        }
+
+        // Pass 3: Fallback terakhir hanya jika pool soal sangat sedikit (tetap anti-duplikat ID)
+        if (count($selected) < $limit) {
             foreach ($shuffled as $prompt) {
                 if (count($selected) >= $limit) {
                     break;
                 }
                 if (!in_array($prompt->id, $selectedIds, true)) {
-                    $selected[] = $prompt;
+                    $selected[]    = $prompt;
                     $selectedIds[] = $prompt->id;
                 }
             }
         }
 
         return response()->json([
-            'data' => array_values($selected),
+            'data'       => array_values($selected),
+            'categories' => $selectedCategories,
         ]);
     }
 
@@ -166,7 +293,7 @@ class GameTriviaController extends Controller
             ]);
         }
 
-        $items = Cache::remember('gk_pokemon_index_v2', 3600, function () {
+        $items = Cache::remember('gk_pokemon_index_v4', 3600, function () {
             $rows = DB::table('trivia_items')
                 ->where('domain', 'pokemon')
                 ->get(['id', 'name', 'aliases', 'attributes', 'base_rarity_score']);
@@ -315,16 +442,55 @@ class GameTriviaController extends Controller
 
     private function checkPokemonMatchesPrompt(array $attrs, object $prompt): bool
     {
-        $value = trim((string) $prompt->filter_value);
+        $value  = trim((string) $prompt->filter_value);
+        $needle = strtolower($value);
 
         return match ($prompt->filter_type) {
+            // Tipe & Status lama
             'pokemon_type' => strcasecmp((string) ($attrs['type_1'] ?? ''), $value) === 0
                 || strcasecmp((string) ($attrs['type_2'] ?? ''), $value) === 0,
             'pokemon_dual_type' => $this->matchesDualType($attrs, $value),
             'pokemon_gen'       => (int) ($attrs['generation'] ?? 0) === (int) $value,
             'pokemon_legendary' => (bool) ($attrs['is_legendary'] ?? false) === true,
             'pokemon_mega'      => (bool) ($attrs['is_mega'] ?? false) === true,
-            default             => false,
+
+            // Tipe tunggal / ganda
+            'pokemon_mono_type' => trim((string) ($attrs['type_2'] ?? '')) === '',
+            'pokemon_dual_any'  => trim((string) ($attrs['type_2'] ?? '')) !== '',
+
+            // Statistik (format filter_value: "stat:nilai", contoh "hp:100")
+            'pokemon_stat_min' => (function () use ($attrs, $value) {
+                [$stat, $min] = array_pad(explode(':', $value, 2), 2, '');
+                $val = $attrs[strtolower(trim($stat))] ?? null;
+                return $val !== null && (int) $val >= (int) $min;
+            })(),
+            'pokemon_stat_max' => (function () use ($attrs, $value) {
+                [$stat, $max] = array_pad(explode(':', $value, 2), 2, '');
+                $val = $attrs[strtolower(trim($stat))] ?? null;
+                return $val !== null && (int) $val <= (int) $max;
+            })(),
+
+            // Non-Legendary dengan Total Stat minimal
+            'pokemon_non_legend_bst' => !(bool) ($attrs['is_legendary'] ?? false)
+                && (int) ($attrs['total'] ?? 0) >= (int) $value,
+
+            // Perbandingan antar stat (format: "attack>sp_atk")
+            'pokemon_stat_compare' => (function () use ($attrs, $value) {
+                [$left, $right] = array_pad(explode('>', $value, 2), 2, '');
+                $leftVal  = $attrs[strtolower(trim($left))] ?? null;
+                $rightVal = $attrs[strtolower(trim($right))] ?? null;
+                return $leftVal !== null && $rightVal !== null && (int) $leftVal > (int) $rightVal;
+            })(),
+
+            // Baru (Pokemon_extended.csv): Warna, Egg Group, Ability, Hidden Ability, Baby, Mythical
+            'pokemon_color'          => $needle !== '' && strtolower(trim((string) ($attrs['color'] ?? ''))) === $needle,
+            'pokemon_egg_group'      => $needle !== '' && in_array($needle, array_map('strtolower', (array) ($attrs['egg_groups'] ?? [])), true),
+            'pokemon_ability'        => $needle !== '' && in_array($needle, array_map('strtolower', (array) ($attrs['abilities'] ?? [])), true),
+            'pokemon_hidden_ability' => $needle !== '' && strtolower(trim((string) ($attrs['hidden_ability'] ?? ''))) === $needle,
+            'pokemon_baby'           => (bool) ($attrs['is_baby'] ?? false) === true,
+            'pokemon_mythical'       => (bool) ($attrs['is_mythical'] ?? false) === true,
+
+            default => false,
         };
     }
 
@@ -371,7 +537,7 @@ class GameTriviaController extends Controller
             default                                                  => 'valorant_team',
         };
 
-        $allItems = Cache::remember('gk_valorant_index_v1', 3600, function () {
+        $allItems = Cache::remember('gk_valorant_index_v2', 3600, function () {
             $rows = DB::table('trivia_items')
                 ->whereIn('domain', ['valorant_agent', 'valorant_map', 'valorant_team'])
                 ->get(['id', 'domain', 'name', 'aliases', 'attributes', 'base_rarity_score']);
@@ -567,7 +733,7 @@ class GameTriviaController extends Controller
             ]);
         }
 
-        $items = Cache::remember('gk_general_games_index_v2', 3600, function () {
+        $items = Cache::remember('gk_general_games_index_v3', 3600, function () {
             $aliasMap = [];
             $triviaGameItems = [];
 
@@ -666,7 +832,6 @@ class GameTriviaController extends Controller
                 }
             }
 
-            // Tambahkan item dari trivia_items yang tidak ada persis di tabel games (mis. "Grand Theft Auto V")
             foreach ($triviaGameItems as $normName => $trItem) {
                 if (!isset($seenNorms[$normName])) {
                     $results[] = $trItem;
@@ -726,6 +891,9 @@ class GameTriviaController extends Controller
                     }
                     foreach ($item['norms'] as $norm) {
                         if (abs(strlen($norm) - $inputLen) > $maxDist) {
+                            continue;
+                        }
+                        if ($this->hasDifferentNumberSuffix($normalizedInput, $norm)) {
                             continue;
                         }
                         $dist = levenshtein($normalizedInput, $norm);
@@ -800,8 +968,8 @@ class GameTriviaController extends Controller
 
     private function checkGeneralGameMatchesPrompt(array $item, object $prompt): bool
     {
-        $type  = (string) $prompt->filter_type;
-        $value = trim((string) $prompt->filter_value);
+        $type   = (string) $prompt->filter_type;
+        $value  = trim((string) $prompt->filter_value);
         $needle = strtolower($value);
 
         return match ($type) {
@@ -821,7 +989,7 @@ class GameTriviaController extends Controller
     }
 
     /* =========================================================================
-     * LIVE RARITY HELPER
+     * LIVE RARITY HELPER (Aman dari Race Condition / Duplicate Entry 1062)
      * ========================================================================= */
 
     private function recordAndCalculateLiveRarity(
@@ -844,7 +1012,34 @@ class GameTriviaController extends Controller
             ];
         }
 
-        // Hitung statistik live sebelum insert agar awarded_score konsisten
+        $existingLog = DB::table('answer_logs')
+            ->where('prompt_id', $promptId)
+            ->where('session_id', $sessionId)
+            ->first();
+
+        if ($existingLog) {
+            $existingTotal = DB::table('answer_logs')
+                ->where('prompt_id', $promptId)
+                ->count();
+
+            $existingItem = DB::table('answer_logs')
+                ->where('prompt_id', $promptId)
+                ->where('domain', $existingLog->domain)
+                ->where('item_id', $existingLog->item_id)
+                ->count();
+
+            $pickPercentage = $existingTotal > 0
+                ? round(($existingItem / $existingTotal) * 100, 2)
+                : 0.0;
+
+            return [
+                'final_score'     => (float) $existingLog->awarded_score,
+                'base_score'      => $baseScore,
+                'pick_percentage' => $pickPercentage,
+                'total_picks'     => $existingTotal,
+            ];
+        }
+
         $existingTotal = DB::table('answer_logs')
             ->where('prompt_id', $promptId)
             ->count();
@@ -869,18 +1064,37 @@ class GameTriviaController extends Controller
             $finalScore = round(($baseScore * $baseWeight) + ($liveScore * $liveWeight), 2);
         }
 
-        // Simpan log jawaban (game_id hanya diisi jika item berasal dari tabel games)
-        DB::table('answer_logs')->insert([
-            'prompt_id'     => $promptId,
-            'domain'        => $domain,
-            'item_id'       => $itemId,
-            'item_name'     => $itemName,
-            'game_id'       => ($domain === 'game' && $setGameId) ? $itemId : null,
-            'session_id'    => $sessionId,
-            'awarded_score' => $finalScore,
-            'created_at'    => now(),
-            'updated_at'    => now(),
-        ]);
+        try {
+            DB::table('answer_logs')->insert([
+                'prompt_id'     => $promptId,
+                'domain'        => $domain,
+                'item_id'       => $itemId,
+                'item_name'     => $itemName,
+                'game_id'       => ($domain === 'game' && $setGameId) ? $itemId : null,
+                'session_id'    => $sessionId,
+                'awarded_score' => $finalScore,
+                'created_at'    => now(),
+                'updated_at'    => now(),
+            ]);
+        } catch (QueryException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                $duplicateLog = DB::table('answer_logs')
+                    ->where('prompt_id', $promptId)
+                    ->where('session_id', $sessionId)
+                    ->first();
+
+                if ($duplicateLog) {
+                    return [
+                        'final_score'     => (float) $duplicateLog->awarded_score,
+                        'base_score'      => $baseScore,
+                        'pick_percentage' => $pickPercentage,
+                        'total_picks'     => max(1, $existingTotal),
+                    ];
+                }
+            } else {
+                throw $e;
+            }
+        }
 
         return [
             'final_score'     => $finalScore,
@@ -916,8 +1130,54 @@ class GameTriviaController extends Controller
 
     private function normalizeTitle(string $value): string
     {
-        $ascii = Str::ascii(strtolower(trim($value)));
-        return preg_replace('/[^a-z0-9]+/', '', $ascii) ?? '';
+        $text = mb_strtolower(trim($value), 'UTF-8');
+        $text = str_replace(['®', '™', '©', '℠', '&'], [' ', ' ', ' ', ' ', ' and '], $text);
+        $text = Str::ascii($text);
+        $text = preg_replace('/[^a-z0-9\s]/', ' ', $text) ?? '';
+        $text = trim(preg_replace('/\s+/', ' ', $text) ?? '');
+
+        if ($text === '') {
+            return '';
+        }
+
+        $aliasPatterns = [
+            '/^gta\b/'                => 'grand theft auto',
+            '/^fc\s*(\d{2})\b/'       => 'ea sports fc $1',
+            '/^ea\s+fc\s*(\d{2})\b/'  => 'ea sports fc $1',
+            '/^cod\b/'                => 'call of duty',
+            '/^rdr\b/'                => 'red dead redemption',
+            '/^csgo\b/'               => 'counter strike global offensive',
+            '/^cs\s*2\b/'             => 'counter strike 2',
+            '/^lol\b/'                => 'league of legends',
+            '/^pubg\b/'               => 'playerunknowns battlegrounds',
+            '/^ff\s*(\d+)\b/'         => 'final fantasy $1',
+        ];
+
+        foreach ($aliasPatterns as $pattern => $replacement) {
+            $text = preg_replace($pattern, $replacement, $text) ?? $text;
+        }
+
+        $romanToArabic = [
+            '/\bvi$/'  => '6',
+            '/\bv$/'   => '5',
+            '/\biv$/'  => '4',
+            '/\biii$/' => '3',
+            '/\bii$/'  => '2',
+        ];
+
+        foreach ($romanToArabic as $pattern => $num) {
+            $text = preg_replace($pattern, $num, $text) ?? $text;
+        }
+
+        return preg_replace('/[^a-z0-9]+/', '', $text) ?? '';
+    }
+
+    private function hasDifferentNumberSuffix(string $input, string $candidate): bool
+    {
+        $hasNumA = preg_match('/(\d+)$/', $input, $matchA);
+        $hasNumB = preg_match('/(\d+)$/', $candidate, $matchB);
+
+        return $hasNumA && $hasNumB && $matchA[1] !== $matchB[1];
     }
 
     private function maxAllowedTypoDistance(int $inputLen): int

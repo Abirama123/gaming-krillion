@@ -25,6 +25,35 @@
         .animate-shake {
             animation: shake 0.25s ease-in-out;
         }
+        /* Styling toggle kategori aktif/nonaktif */
+        .cat-card {
+            transition: transform 0.15s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .cat-card:active {
+            transform: scale(0.96);
+        }
+        .cat-input:checked + .cat-card {
+            border-color: #22d3ee;
+            background-color: rgba(6, 182, 212, 0.14);
+            box-shadow: 0 0 18px rgba(34, 211, 238, 0.22), inset 0 0 12px rgba(34, 211, 238, 0.08);
+        }
+        .cat-input:checked + .cat-card .cat-title {
+            color: #67e8f9;
+        }
+        .cat-input:checked + .cat-card .cat-check {
+            opacity: 1;
+            transform: scale(1);
+            background-color: #22d3ee;
+            border-color: #22d3ee;
+            color: #06131c;
+        }
+        .cat-input:not(:checked) + .cat-card {
+            opacity: 0.65;
+        }
+        .cat-input:not(:checked) + .cat-card:hover {
+            opacity: 0.9;
+            border-color: #334155;
+        }
     </style>
 </head>
 <body class="min-h-screen text-slate-100 flex flex-col items-center justify-center p-4">
@@ -52,13 +81,64 @@
         </header>
 
         <!-- Start Screen -->
-        <section id="start-screen" class="py-10 text-center space-y-6">
+        <section id="start-screen" class="py-8 sm:py-10 text-center space-y-6">
             <p class="text-sm sm:text-base text-slate-300 leading-relaxed max-w-md mx-auto">
                 Kamu punya <strong class="text-white">7 soal</strong> dengan waktu
                 <strong class="text-white">25 detik</strong> per soal. Semakin jarang jawaban
                 yang kamu tebak, semakin tinggi skor rarity-nya!
             </p>
-            <div>
+
+            <!-- Pilih Kategori Soal -->
+            <div class="space-y-3 pt-1">
+                <p class="text-[11px] uppercase tracking-[0.2em] text-slate-400 font-semibold">
+                    Pilih Kategori Soal
+                </p>
+                <div id="category-picker" class="grid grid-cols-3 gap-2.5 sm:gap-3.5 max-w-lg mx-auto">
+                    <!-- Game Umum -->
+                    <label class="cursor-pointer select-none">
+                        <input type="checkbox" name="categories[]" value="general" class="sr-only cat-input" checked>
+                        <div class="cat-card relative rounded-xl border border-slate-700/80 bg-[#071620] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center gap-1.5">
+                            <span class="cat-check absolute top-2 right-2 w-4 h-4 rounded-full border border-slate-600 flex items-center justify-center text-[10px] font-bold transition-all duration-150 opacity-50 scale-90">
+                                ✓
+                            </span>
+                            <span class="text-2xl leading-none">🎮</span>
+                            <span class="cat-title text-xs sm:text-sm font-semibold text-slate-200 transition-colors">Game Umum</span>
+                            <span class="text-[10px] text-slate-500 hidden sm:block">Metacritic, Dev, Tahun</span>
+                        </div>
+                    </label>
+
+                    <!-- Pokémon -->
+                    <label class="cursor-pointer select-none">
+                        <input type="checkbox" name="categories[]" value="pokemon" class="sr-only cat-input" checked>
+                        <div class="cat-card relative rounded-xl border border-slate-700/80 bg-[#071620] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center gap-1.5">
+                            <span class="cat-check absolute top-2 right-2 w-4 h-4 rounded-full border border-slate-600 flex items-center justify-center text-[10px] font-bold transition-all duration-150 opacity-50 scale-90">
+                                ✓
+                            </span>
+                            <span class="text-2xl leading-none">⚡</span>
+                            <span class="cat-title text-xs sm:text-sm font-semibold text-slate-200 transition-colors">Pokémon</span>
+                            <span class="text-[10px] text-slate-500 hidden sm:block">Tipe, Gen 1–6, Mega</span>
+                        </div>
+                    </label>
+
+                    <!-- Valorant -->
+                    <label class="cursor-pointer select-none">
+                        <input type="checkbox" name="categories[]" value="valorant" class="sr-only cat-input" checked>
+                        <div class="cat-card relative rounded-xl border border-slate-700/80 bg-[#071620] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center gap-1.5">
+                            <span class="cat-check absolute top-2 right-2 w-4 h-4 rounded-full border border-slate-600 flex items-center justify-center text-[10px] font-bold transition-all duration-150 opacity-50 scale-90">
+                                ✓
+                            </span>
+                            <span class="text-2xl leading-none">🎯</span>
+                            <span class="cat-title text-xs sm:text-sm font-semibold text-slate-200 transition-colors">Valorant</span>
+                            <span class="text-[10px] text-slate-500 hidden sm:block">Agent, Map, VCT</span>
+                        </div>
+                    </label>
+                </div>
+                <p id="category-error" class="hidden text-xs text-rose-400 pt-1">
+                    Pilih minimal 1 kategori soal untuk mulai bermain!
+                </p>
+            </div>
+
+            <div class="pt-1">
                 <button
                     id="start-btn"
                     type="button"
@@ -236,6 +316,7 @@
         let pendingSuggestion = '';
         let lastRejectedAnswer = '';
         let lastAttemptAnswer = '';
+        let categoryDebounceTimer = null;
         const sessionId = (crypto && crypto.randomUUID)
             ? crypto.randomUUID()
             : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -245,6 +326,9 @@
         const gameScreen = document.getElementById('game-screen');
         const resultScreen = document.getElementById('result-screen');
         const summaryScreen = document.getElementById('summary-screen');
+
+        const categoryInputs = Array.from(document.querySelectorAll('.cat-input'));
+        const categoryError = document.getElementById('category-error');
 
         const startBtn = document.getElementById('start-btn');
         const totalScoreEl = document.getElementById('total-score');
@@ -280,6 +364,12 @@
         const playAgainBtn = document.getElementById('play-again-btn');
 
         // Helper
+        function getSelectedCategories() {
+            return categoryInputs
+                .filter(input => input.checked)
+                .map(input => input.value);
+        }
+
         function shuffleArray(arr) {
             const copy = [...arr];
             for (let i = copy.length - 1; i > 0; i--) {
@@ -366,8 +456,20 @@
             }
         }
 
-        // Load Soal dari API
+        // Load Soal dari API sesuai kategori yang dipilih
         async function loadPrompts() {
+            const selectedCategories = getSelectedCategories();
+
+            if (selectedCategories.length === 0) {
+                categoryError.classList.remove('hidden');
+                prompts = [];
+                startBtn.disabled = true;
+                startBtn.textContent = 'Pilih Kategori';
+                startBtn.className = 'px-7 py-3.5 rounded-xl bg-slate-600 disabled:opacity-60 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-not-allowed';
+                return;
+            }
+
+            categoryError.classList.add('hidden');
             startBtn.disabled = true;
             startBtn.textContent = 'Memuat Soal...';
             startBtn.className = 'px-7 py-3.5 rounded-xl bg-slate-600 disabled:opacity-60 text-slate-950 font-pixel text-xs sm:text-sm transition cursor-not-allowed';
@@ -375,12 +477,21 @@
             try {
                 const history = getRecentPromptHistory();
                 const excludeIds = [...new Set(history.flat())];
-                const url = excludeIds.length
-                    ? `/api/daily-prompts?exclude=${encodeURIComponent(excludeIds.join(','))}`
-                    : '/api/daily-prompts';
+                const params = new URLSearchParams();
+                params.set('categories', selectedCategories.join(','));
+                if (excludeIds.length) {
+                    params.set('exclude', excludeIds.join(','));
+                }
 
-                const res = await fetch(url);
+                const res = await fetch(`/api/daily-prompts?${params.toString()}`);
                 const json = await res.json();
+
+                // Pastikan respons ini masih sesuai kategori yang sedang aktif
+                const latestCategories = getSelectedCategories();
+                if (latestCategories.join(',') !== selectedCategories.join(',')) {
+                    return;
+                }
+
                 prompts = shuffleArray(json.data || []);
 
                 if (prompts.length > 0) {
@@ -446,6 +557,8 @@
 
         // Alur Permainan
         function startGame() {
+            if (getSelectedCategories().length === 0 || prompts.length === 0) return;
+
             currentIndex = 0;
             totalScore = 0;
             roundResults = [];
@@ -594,9 +707,12 @@
 
                 if (data.needs_confirmation && data.suggestion) {
                     pendingSuggestion = data.suggestion;
-                    confirmText.textContent = data.message || `Maksud kamu: ${data.suggestion}?`;
+                    const baseMsg = data.message || `Maksud kamu: ${data.suggestion}?`;
+                    confirmText.textContent = `${baseMsg} (Tekan Enter / klik Kirim lagi)`;
                     confirmBox.classList.remove('hidden');
                     feedbackEl.textContent = '';
+                    // Pastikan fokus tetap di input supaya tekan Enter langsung mengirim hasil auto-correct
+                    answerInput.focus();
                     return;
                 }
 
@@ -733,6 +849,15 @@
         }
 
         // Event Listeners
+        categoryInputs.forEach(input => {
+            input.addEventListener('change', () => {
+                clearTimeout(categoryDebounceTimer);
+                categoryDebounceTimer = setTimeout(() => {
+                    loadPrompts();
+                }, 150);
+            });
+        });
+
         startBtn.addEventListener('click', startGame);
 
         answerInput.addEventListener('input', () => {
@@ -740,35 +865,47 @@
             if (val) {
                 lastAttemptAnswer = val;
             }
+            // Jika user mulai mengetik ulang, batalkan saran auto-correct yang sedang tampil
+            if (pendingSuggestion) {
+                hideConfirmation();
+            }
         });
 
         answerForm.addEventListener('submit', (e) => {
             e.preventDefault();
+            if (isSubmitting || questionResolved) return;
+
+            // Jika ada auto-correct yang sedang aktif, langsung kirim saran tersebut
+            if (pendingSuggestion && !confirmBox.classList.contains('hidden')) {
+                const suggestion = pendingSuggestion;
+                answerInput.value = suggestion;
+                submitAnswer(suggestion, true);
+                return;
+            }
+
             submitAnswer(answerInput.value, false);
         });
 
         confirmYesBtn.addEventListener('click', () => {
-            if (!pendingSuggestion) return;
-            answerInput.value = pendingSuggestion;
-            submitAnswer(pendingSuggestion, true);
+            if (!pendingSuggestion || isSubmitting || questionResolved) return;
+            const suggestion = pendingSuggestion;
+            answerInput.value = suggestion;
+            submitAnswer(suggestion, true);
         });
 
         confirmNoBtn.addEventListener('click', () => {
             hideConfirmation();
             answerInput.focus();
+            answerInput.select();
         });
 
-        if (reportBtn) {
-            reportBtn.addEventListener('click', () => {
-                sendReportRequest(lastRejectedAnswer, reportBtn);
-            });
-        }
+        reportBtn.addEventListener('click', () => {
+            sendReportRequest(lastRejectedAnswer, reportBtn);
+        });
 
-        if (timeoutReportBtn) {
-            timeoutReportBtn.addEventListener('click', () => {
-                sendReportRequest(lastAttemptAnswer, timeoutReportBtn);
-            });
-        }
+        timeoutReportBtn.addEventListener('click', () => {
+            sendReportRequest(lastAttemptAnswer, timeoutReportBtn);
+        });
 
         nextBtn.addEventListener('click', () => {
             currentIndex += 1;
@@ -779,13 +916,22 @@
             }
         });
 
-        playAgainBtn.addEventListener('click', async () => {
+        playAgainBtn.addEventListener('click', () => {
             summaryScreen.classList.add('hidden');
             startScreen.classList.remove('hidden');
-            await loadPrompts();
+            loadPrompts();
         });
 
-        // Mulai muat soal saat halaman dibuka
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            // Saat layar hasil tampil, Enter langsung klik "Soal Berikutnya" / "Lihat Ringkasan"
+            if (!resultScreen.classList.contains('hidden')) {
+                e.preventDefault();
+                nextBtn.click();
+            }
+        });
+
+        // Inisialisasi
         loadPrompts();
     </script>
 </body>

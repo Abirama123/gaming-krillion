@@ -67,6 +67,13 @@ class VerifyAnswerReports extends Command
                 : null;
             $reason      = Str::limit(trim((string) ($analysis['reason'] ?? '')), 250, '');
 
+            // Pengaman: jangan auto-reject jika alasan hanya karena keterbatasan tanggal rilis / knowledge cutoff AI
+            if ($verdict === 'reject' && $this->reasonLooksLikeCutoffIssue($reason)) {
+                $verdict = 'review';
+                $confidence = min($confidence, 0.50);
+                $this->warn('  ! Penolakan ditahan (indikasi game baru/knowledge cutoff), tetap pending untuk cek manual.');
+            }
+
             $this->line(
                 "  -> verdict={$verdict}, confidence={$confidence}, rarity=" . ($rarityScore ?? '-') . ", match=\"{$matchedName}\", reason=\"{$reason}\""
             );
@@ -117,10 +124,38 @@ class VerifyAnswerReports extends Command
         return self::SUCCESS;
     }
 
+    private function reasonLooksLikeCutoffIssue(string $reason): bool
+    {
+        $lower = mb_strtolower($reason, 'UTF-8');
+        $keywords = [
+            'belum dirilis',
+            'belum rilis',
+            'belum keluar',
+            'belum tersedia',
+            'belum memiliki skor',
+            'unreleased',
+            'not yet released',
+            'not released',
+            'upcoming game',
+            'knowledge cutoff',
+        ];
+
+        foreach ($keywords as $keyword) {
+            if (str_contains($lower, $keyword)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function askGemini(string $apiKey, string $model, object $report): ?array
     {
+        $today = now()->toDateString();
+
         $prompt = <<<TEXT
 Kamu adalah moderator trivia game "Gaming Krillion".
+Tanggal hari ini adalah: {$today}.
 Evaluasi laporan jawaban pemain ini dan balas HANYA dalam format JSON valid (tanpa markdown).
 
 Aturan ketat dataset:
@@ -128,6 +163,7 @@ Aturan ketat dataset:
 - Jika filter_type diawali "valorant_": hanya berlaku data turnamen VCT 2021–2026 (bukan ranked biasa).
 - Setujui sebagai alias (verdict: "approve") hanya jika jawaban pemain adalah singkatan resmi, salah ketik ringan, atau nama alternatif sah dari entitas yang benar-benar cocok dengan soal.
 - Tolak (verdict: "reject") jika jelas salah kategori, di luar aturan generasi/turnamen, atau ngasal/spam.
+- PENTING (anti salah tolak): JANGAN gunakan verdict "reject" jika kamu menganggap sebuah game "belum dirilis", "belum punya skor Metacritic", atau kamu tidak yakin dengan rilisan terbaru (karena keterbatasan batas pengetahuan/cutoff). Dalam kasus tersebut, WAJIB gunakan verdict: "review" dengan confidence <= 0.50 agar dicek manual oleh admin.
 - Jika ragu atau entitas mungkin benar tapi kamu tidak 100% yakin, gunakan verdict: "review".
 
 Panduan estimated_rarity_score (skala 1–100, semakin jarang diketahui pemain semakin tinggi):
@@ -234,9 +270,10 @@ TEXT;
                 'updated_at' => now(),
             ]);
 
-        Cache::forget('gk_pokemon_index_v2');
-        Cache::forget('gk_valorant_index_v1');
-        Cache::forget('gk_general_games_index_v1');
+        // Sinkron dengan key cache terbaru di GameTriviaController
+        Cache::forget('gk_pokemon_index_v3');
+        Cache::forget('gk_valorant_index_v2');
+        Cache::forget('gk_general_games_index_v3');
 
         return true;
     }
